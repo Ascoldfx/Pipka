@@ -16,7 +16,7 @@ class User(Base):
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     role: Mapped[str] = mapped_column(String(20), default="user")  # admin / user
     name: Mapped[str | None] = mapped_column(String(255))
-    language: Mapped[str] = mapped_column(String(5), default="ru")
+    language: Mapped[str] = mapped_column(String(5), default="en")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     subscription_tier: Mapped[str] = mapped_column(String(20), default="free")
     credits: Mapped[int] = mapped_column(Integer, default=50)
@@ -60,6 +60,42 @@ class UserFeedback(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     user: Mapped["User"] = relationship(back_populates="feedbacks")
+
+
+class PromoToken(Base):
+    __tablename__ = "promo_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    token_type: Mapped[str] = mapped_column(String(20), default="credits", nullable=False)  # "credits" or "vip"
+    credits_amount: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    max_uses: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    uses_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    target_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    target_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    redemptions: Mapped[list["PromoTokenRedemption"]] = relationship(
+        back_populates="token", cascade="all, delete-orphan"
+    )
+
+
+class PromoTokenRedemption(Base):
+    __tablename__ = "promo_token_redemptions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_id: Mapped[int] = mapped_column(ForeignKey("promo_tokens.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    credits_granted: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    granted_vip: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    redeemed_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    token: Mapped["PromoToken"] = relationship(back_populates="redemptions")
+    user: Mapped["User"] = relationship()
 
 
 class UserProfile(Base):

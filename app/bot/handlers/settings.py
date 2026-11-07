@@ -6,6 +6,7 @@ from telegram.ext import ContextTypes
 from app.api.profile import MAX_PROFILE_FIELD_LEN, MAX_PROFILE_LIST, MAX_RESUME_CHARS
 from app.bot.keyboards import main_menu, profile_menu
 from app.database import async_session
+from app.services.billing_service import PromoTokenError, has_unlimited_credits, redeem_promo_token
 from app.services.user_service import ensure_profile, get_or_create_user, update_profile
 
 # Profile field being edited
@@ -27,7 +28,10 @@ async def profile_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYP
         await session.commit()
 
     lines = ["⚙️ <b>Ваш профиль и подписка:</b>\n"]
-    lines.append(f"💰 <b>Кредиты:</b> {user.credits} шт. (всего куплено: {user.total_credits_purchased})")
+    if has_unlimited_credits(user):
+        lines.append(f"💎 <b>Статус:</b> VIP Безлимит ({user.credits} кр.)")
+    else:
+        lines.append(f"💰 <b>Кредиты:</b> {user.credits} шт. (всего куплено: {user.total_credits_purchased})")
     lines.append(f"📝 Резюме: {'✅' if profile.resume_text else '❌ не задано'}")
     lines.append(f"🎯 Должности: {', '.join(profile.target_titles) if profile.target_titles else '❌'}")
     lines.append(f"🌐 Языки: {profile.languages or '❌'}")
@@ -116,14 +120,71 @@ async def billing_command_handler(update: Update, context: ContextTypes.DEFAULT_
             update.effective_user.id, update.effective_user.full_name, session
         )
 
+    balance_line = (
+        f"Ваш статус: <b>💎 VIP Безлимит</b> ({user.credits} кредитов)"
+        if has_unlimited_credits(user)
+        else f"Ваш текущий баланс: <b>{user.credits} кредитов</b>"
+    )
     msg = (
         f"💳 <b>Пополнение баланса Pipka AI:</b>\n\n"
-        f"Ваш текущий баланс: <b>{user.credits} кредитов</b>\n\n"
+        f"{balance_line}\n\n"
         f"<b>Доступные тарифы:</b>\n"
         f"• <b>Starter:</b> $5 USD → 200 вакансий\n"
         f"• <b>Pro:</b> $10 USD → 1000 вакансий\n\n"
-        f"Оплата принимается в <b>USDT/USDC</b> (Base, BSC, ETH, Solana, TON) и банковскими картами.\n\n"
-        f"Для оформления подписки откройте раздел <b>Billing</b> в дашборде:\n"
+        f"🎟️ Есть промо-токен? Отправьте <code>/redeem КОД</code> или активируйте его во вкладке <b>Billing</b>:\n"
         f"👉 https://pipka.net"
     )
     await update.message.reply_text(msg, parse_mode="HTML", reply_markup=main_menu())
+
+
+async def redeem_command_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handler for /redeem <TOKEN> command."""
+    if not update.effective_user or not update.message:
+        return
+
+    raw_code = " ".join(context.args or []).strip()
+    if not raw_code:
+        await update.message.reply_text(
+            "🎟️ Укажите код токена после команды, например:\n<code>/redeem PIPKA-XXXX-XXXX</code>",
+            parse_mode="HTML",
+            reply_markup=main_menu(),
+        )
+        return
+
+    async with async_session() as session:
+        user = await get_or_create_user(
+            update.effective_user.id, update.effective_user.full_name, session
+        )
+        # Same per-user budget as the web endpoint (shared bucket).
+        from app.api._ratelimit import get_user_rate_limit_retry_after  # noqa: PLC0415
+        from app.api.billing import (  # noqa: PLC0415
+            PROMO_REDEEM_KEY,
+            PROMO_REDEEM_LIMIT,
+            PROMO_REDEEM_WINDOW_S,
+        )
+        retry_after = get_user_rate_limit_retry_after(
+            user_id=user.id, key=PROMO_REDEEM_KEY,
+            limit=PROMO_REDEEM_LIMIT, window_s=PROMO_REDEEM_WINDOW_S,
+        )
+        if retry_after is not None:
+            await update.message.reply_text(
+                f"⏳ Слишком много попыток. Повторите через {retry_after // 60 + 1} мин.",
+                reply_markup=main_menu(),
+            )
+            return
+        try:
+            redemption = await redeem_promo_token(user, raw_code, session)
+        except PromoTokenError as exc:
+            await update.message.reply_text(f"❌ {exc}", reply_markup=main_menu())
+            return
+
+    details = []
+    if redemption.granted_vip:
+        details.append("💎 Активирован безлимитный статус <b>VIP</b>")
+    if redemption.credits_granted > 0:
+        details.append(f"💰 Начислено <b>+{redemption.credits_granted} кредитов</b> (баланс: {user.credits})")
+    await update.message.reply_text(
+        "✅ <b>Токен успешно активирован!</b>\n" + "\n".join(details),
+        parse_mode="HTML",
+        reply_markup=main_menu(),
+    )

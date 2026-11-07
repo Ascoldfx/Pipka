@@ -87,6 +87,9 @@ async def _parse_resume_isolated(kind: str, content: bytes) -> str:
     return stdout.decode("utf-8", errors="replace")
 
 
+_background_tasks: set[asyncio.Task] = set()
+
+
 def _parse_country_codes(raw: str, field_name: str) -> list[str]:
     """Validate, normalise, and de-duplicate two-letter country codes."""
     codes: list[str] = []
@@ -112,7 +115,7 @@ def _parse_exclusion_list(
     """Normalise exclusions and discard invalid upstream placeholders."""
     items: list[str] = []
     seen: set[str] = set()
-    for raw_value in raw.split(","):
+    for raw_value in re.split(r"[,\n;]+", raw):
         value = raw_value.strip()[:MAX_PROFILE_FIELD_LEN]
         normalised = " ".join(value.casefold().split())
         if not value or normalised in INVALID_EXCLUSION_VALUES or normalised in seen:
@@ -184,7 +187,11 @@ async def update_profile(
             if resume_text is not None:
                 p.resume_text = resume_text
             if target_titles is not None:
-                items = [t.strip()[:MAX_PROFILE_FIELD_LEN] for t in target_titles.split(",") if t.strip()]
+                items = [
+                    t.strip()[:MAX_PROFILE_FIELD_LEN]
+                    for t in re.split(r"[,\n;]+", target_titles)
+                    if t.strip()
+                ]
                 if len(items) > MAX_PROFILE_LIST:
                     raise HTTPException(status_code=400, detail=f"target_titles: max {MAX_PROFILE_LIST} entries")
                 p.target_titles = items
@@ -205,20 +212,45 @@ async def update_profile(
             if english_only is not None:
                 p.english_only = english_only in ("1", "true", "True", "yes", "on")
             if target_companies is not None:
-                items = [c.strip()[:MAX_PROFILE_FIELD_LEN] for c in target_companies.split(",") if c.strip()]
+                items = [
+                    c.strip()[:MAX_PROFILE_FIELD_LEN]
+                    for c in re.split(r"[,\n;]+", target_companies)
+                    if c.strip()
+                ]
                 if len(items) > MAX_PROFILE_LIST:
                     raise HTTPException(status_code=400, detail=f"target_companies: max {MAX_PROFILE_LIST} entries")
                 p.target_companies = items
 
             await session.flush()
+            new_profile_hash = compute_profile_hash(p)
+            profile_changed = old_profile_hash != new_profile_hash
             # hidden_countries is presentation-only and deliberately excluded
             # from the profile hash, so toggling it does not trigger embeddings
             # or a costly AI re-score.
-            if old_profile_hash != compute_profile_hash(p):
+            if profile_changed:
                 await invalidate_profile_embedding(session, p.id)
+
+            is_complete = bool(
+                (p.resume_text or "").strip()
+                and (p.target_titles or [])
+                and (p.preferred_countries or [])
+            )
+            user_id_for_scoring = user.id
             await session.commit()
-            invalidate_stats_cache(user.id)
-            return {"ok": True}
+            invalidate_stats_cache(user_id_for_scoring)
+
+            scoring_started = False
+            if profile_changed and is_complete:
+                from app.services.scheduler_service import trigger_initial_user_scoring  # noqa: PLC0415
+
+                # Keep a reference: the event loop holds tasks weakly, so an
+                # unreferenced task can be garbage-collected mid-run.
+                task = asyncio.create_task(trigger_initial_user_scoring(user_id_for_scoring))
+                _background_tasks.add(task)
+                task.add_done_callback(_background_tasks.discard)
+                scoring_started = True
+
+            return {"ok": True, "scoring_started": scoring_started, "profile_complete": is_complete}
         except HTTPException:
             raise
         except Exception:

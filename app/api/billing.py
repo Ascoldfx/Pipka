@@ -14,12 +14,17 @@ from app.database import get_db
 from app.models.user import PaymentTransaction, User
 from app.services.billing_service import (
     BillingUnavailableError,
+    PromoTokenError,
     create_checkout_invoice,
     fulfill_payment_transaction,
+    has_unlimited_credits,
     live_billing_configured,
+    redeem_promo_token,
     sandbox_billing_enabled,
     verify_cryptomus_signature,
 )
+from app.api._ratelimit import check_rate_limit
+from app.services.ops_service import record_ops_event
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +33,15 @@ router = APIRouter(prefix="/api", tags=["billing"])
 
 class CheckoutRequest(BaseModel):
     package_tier: str  # "starter" or "pro"
+
+
+PROMO_REDEEM_KEY = "promo-redeem"
+PROMO_REDEEM_LIMIT = 5
+PROMO_REDEEM_WINDOW_S = 3600
+
+
+class RedeemTokenRequest(BaseModel):
+    code: str
 
 
 @router.get("/billing/balance")
@@ -60,6 +74,8 @@ async def get_billing_balance(
     return {
         "credits": current_user.credits,
         "total_credits_purchased": current_user.total_credits_purchased,
+        "subscription_tier": current_user.subscription_tier,
+        "unlimited_credits": has_unlimited_credits(current_user),
         "plans": {
             "starter": {
                 "name": "Starter",
@@ -169,4 +185,51 @@ async def test_fulfill_checkout(
         "status": "paid",
         "credits": current_user.credits,
         "message": f"Successfully added {tx.credits_added} credits!",
+    }
+
+
+@router.post("/billing/redeem")
+async def redeem_token_endpoint(
+    req: RedeemTokenRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Redeem a promo or VIP access token for the current user."""
+    # Custom codes such as "VIP-ANTON" are guessable; the global per-IP API
+    # limit alone would allow ~18k attempts per hour.
+    check_rate_limit(user_id=current_user.id, key=PROMO_REDEEM_KEY,
+                     limit=PROMO_REDEEM_LIMIT, window_s=PROMO_REDEEM_WINDOW_S)
+    try:
+        redemption = await redeem_promo_token(current_user, req.code, session)
+    except PromoTokenError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    parts = []
+    if redemption.granted_vip:
+        parts.append("VIP unlimited status activated")
+    if redemption.credits_granted > 0:
+        parts.append(f"+{redemption.credits_granted} credits added")
+    msg = " · ".join(parts) if parts else "Token redeemed"
+
+    await record_ops_event(
+        "promo_redeem",
+        "success",
+        source="billing",
+        message=f"User {current_user.id} redeemed token ({msg})",
+        payload={
+            "user_id": current_user.id,
+            "token_id": redemption.token_id,
+            "credits_granted": redemption.credits_granted,
+            "granted_vip": redemption.granted_vip,
+        },
+    )
+
+    return {
+        "status": "ok",
+        "credits_added": redemption.credits_granted,
+        "granted_vip": redemption.granted_vip,
+        "credits": current_user.credits,
+        "subscription_tier": current_user.subscription_tier,
+        "unlimited_credits": has_unlimited_credits(current_user),
+        "message": msg,
     }

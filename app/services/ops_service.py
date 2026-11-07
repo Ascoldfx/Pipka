@@ -377,6 +377,7 @@ async def build_ops_overview(
             "role": u.role,
             "auth": ("telegram" if u.telegram_id else "") + ("+" if u.telegram_id and u.google_sub else "") + ("google" if u.google_sub else ""),
             "tier": u.subscription_tier,
+            "credits": u.credits,
             "has_profile": scores_total > 0 or actions_total > 0,
             "scores_total": scores_total,
             "scores_window": scores_window,

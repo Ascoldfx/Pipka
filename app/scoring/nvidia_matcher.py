@@ -40,6 +40,10 @@ logger = logging.getLogger(__name__)
 class NvidiaEmptyResponse(Exception):
     """HTTP 200 stream that carried no assistant content (provider hiccup)."""
 
+    def __init__(self, message: str = "empty stream", status_code: int = 200):
+        super().__init__(message)
+        self.status_code = status_code
+
 
 # Serialise + pace NVIDIA calls, same pattern as gemini_matcher.
 _nvidia_semaphore = asyncio.Semaphore(1)
@@ -102,9 +106,13 @@ def _is_retryable(exc: BaseException) -> bool:
 
 def _stream_content(line: str) -> str | None:
     """Extract visible assistant content from one OpenAI-compatible SSE line."""
-    if not line.startswith("data: "):
+    stripped = line.strip()
+    if stripped.startswith("data:"):
+        payload = stripped[5:].strip()
+    elif stripped.startswith("{") and stripped.endswith("}"):
+        payload = stripped
+    else:
         return None
-    payload = line[6:].strip()
     if not payload or payload == "[DONE]":
         return None
     try:
@@ -119,6 +127,31 @@ def _stream_content(line: str) -> str | None:
     if content is None:
         content = (choice.get("message") or {}).get("content")
     return content if isinstance(content, str) and content else None
+
+
+def _stream_reasoning_content(line: str) -> str | None:
+    """Extract reasoning_content fallback when hosted reasoning models omit delta.content."""
+    stripped = line.strip()
+    if stripped.startswith("data:"):
+        payload = stripped[5:].strip()
+    elif stripped.startswith("{") and stripped.endswith("}"):
+        payload = stripped
+    else:
+        return None
+    if not payload or payload == "[DONE]":
+        return None
+    try:
+        data = json.loads(payload)
+    except json.JSONDecodeError:
+        return None
+    choices = data.get("choices") or []
+    if not choices:
+        return None
+    choice = choices[0]
+    reasoning = (choice.get("delta") or {}).get("reasoning_content")
+    if reasoning is None:
+        reasoning = (choice.get("message") or {}).get("reasoning_content")
+    return reasoning if isinstance(reasoning, str) and reasoning else None
 
 
 def _build_jobs_text(jobs: list[Job]) -> str:
@@ -162,16 +195,25 @@ async def _call_nvidia(prompt: str, batch_size: int) -> str | None:
                     async with client.stream("POST", url, headers=headers, json=payload) as resp:
                         resp.raise_for_status()
                         chunks: list[str] = []
+                        reasoning_chunks: list[str] = []
                         async for line in resp.aiter_lines():
                             content = _stream_content(line)
                             if content:
                                 chunks.append(content)
+                            else:
+                                r_content = _stream_reasoning_content(line)
+                                if r_content:
+                                    reasoning_chunks.append(r_content)
                         content_text = "".join(chunks)
+                        if not content_text and reasoning_chunks:
+                            candidate_reasoning = "".join(reasoning_chunks)
+                            if '"score"' in candidate_reasoning:
+                                content_text = candidate_reasoning
                         if not content_text:
                             # Previously returned None silently: no log, no
                             # OpsEvent, invisible in Ops. Surface it as a
                             # transient failure so it is counted as exhausted.
-                            raise NvidiaEmptyResponse("empty stream")
+                            raise NvidiaEmptyResponse("empty stream", status_code=resp.status_code)
                         return content_text
 
     # Laguna XS typically responds in under a minute for one vacancy. Larger
@@ -201,7 +243,12 @@ async def _call_nvidia(prompt: str, batch_size: int) -> str | None:
                 except Exception as exc:
                     if _is_retryable(exc):
                         await asyncio.sleep(random.uniform(0, 1.5))
-                        last_status = str(getattr(getattr(exc, "response", None), "status_code", "?"))
+                        status_val = getattr(
+                            getattr(exc, "response", None),
+                            "status_code",
+                            getattr(exc, "status_code", "?"),
+                        )
+                        last_status = str(status_val)
                         last_exc_name = type(exc).__name__
                         logger.debug(
                             "NVIDIA transient (attempt=%d batch=%d status=%s): %s",

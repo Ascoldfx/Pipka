@@ -118,15 +118,31 @@ async def get_me(request: Request):
     telegram_linked = False
     onboarded = False
     credits_val = 50
+    subscription_tier = "free"
+    unlimited_credits = False
+    has_resume = False
+    has_titles = False
+    has_countries = False
     async with async_session() as session:
         from sqlalchemy import select  # noqa: PLC0415
+        from sqlalchemy.orm import selectinload  # noqa: PLC0415
         from app.models.user import User  # noqa: PLC0415
-        result = await session.execute(select(User).where(User.id == user_id))
+        from app.services.billing_service import has_unlimited_credits  # noqa: PLC0415
+        result = await session.execute(
+            select(User).options(selectinload(User.profile)).where(User.id == user_id)
+        )
         user_row = result.scalar_one_or_none()
         if user_row:
             telegram_linked = user_row.telegram_id is not None
             onboarded = user_row.onboarded
             credits_val = user_row.credits
+            subscription_tier = user_row.subscription_tier or "free"
+            unlimited_credits = has_unlimited_credits(user_row)
+            p = user_row.profile
+            if p:
+                has_resume = bool((p.resume_text or "").strip())
+                has_titles = bool(p.target_titles or [])
+                has_countries = bool(p.preferred_countries or [])
 
     return {
         "authenticated": True,
@@ -136,7 +152,13 @@ async def get_me(request: Request):
         "avatar": request.session.get("user_avatar", ""),
         "role": request.session.get("user_role", "user"),
         "credits": credits_val,
+        "subscription_tier": subscription_tier,
+        "unlimited_credits": unlimited_credits,
         "onboarded": onboarded,
+        "has_resume": has_resume,
+        "has_titles": has_titles,
+        "has_countries": has_countries,
+        "profile_complete": bool(has_resume and has_titles and has_countries),
         "csrf_token": csrf_token,
         "telegram_linked": telegram_linked,
     }

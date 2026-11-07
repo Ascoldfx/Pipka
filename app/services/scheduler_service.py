@@ -22,6 +22,7 @@ from app.models.user import User, UserProfile
 from app.scoring.profile_hash import compute_profile_hash, valid_score_model_versions
 from app.scoring.rules import focus_rank, matches_explicit_target_title, pre_filter
 from app.services.backup_service import run_backup, verify_latest_backup_restore
+from app.services.billing_service import has_unlimited_credits
 from app.services.ops_service import record_ops_event
 from app.services.tracker_service import (
     get_hidden_dedup_hashes,
@@ -374,7 +375,7 @@ async def _score_and_notify(bot_app, user: User, all_jobs: list[Job], session):
             "pushed": 0,
         }
 
-    if user.credits <= 0 and user.role != "admin":
+    if user.credits <= 0 and not has_unlimited_credits(user):
         logger.warning("User %s has 0 credits remaining, skipping AI scoring", user.telegram_id)
         if bot_app and user.telegram_id:
             try:
@@ -447,7 +448,7 @@ async def _score_and_notify(bot_app, user: User, all_jobs: list[Job], session):
     else:
         scores = await score_fn(to_score, user, session)
 
-    if scores and user.role != "admin":
+    if scores and not has_unlimited_credits(user):
         deducted = min(user.credits, len(scores))
         if deducted > 0:
             user.credits -= deducted
@@ -477,6 +478,18 @@ async def _score_and_notify(bot_app, user: User, all_jobs: list[Job], session):
 
     # Sort by score desc
     top_results.sort(key=lambda x: x[1].score, reverse=True)
+
+    # Telegram notifications are strictly for the owner account (with telegram_id).
+    # Web-only accounts (Google OAuth) receive all matches in the web dashboard.
+    if not bot_app or not user.telegram_id:
+        return {
+            "user_id": user.id,
+            "telegram_id": user.telegram_id,
+            "eligible_jobs": len(new_jobs),
+            "scored_jobs": len(scores),
+            "top_results": len(top_results),
+            "pushed": 0,
+        }
 
     # Push to Telegram. ``Forbidden`` from python-telegram-bot means the
     # user blocked the bot or deleted the chat — there's no point retrying
@@ -1256,3 +1269,139 @@ async def _cleanup_old_jobs():
         await session.commit()
         logger.info("Cleanup: deleted %d old jobs (cutoff=%s, protected=%d)",
                     total_deleted, cutoff.date(), len(protected_ids))
+
+
+_active_initial_scoring_users: set[int] = set()
+
+
+async def trigger_initial_user_scoring(user_id: int) -> dict:
+    """Immediately fetch & score the first batch of matching jobs after a user saves their profile.
+
+    Ensures new users (or users updating their profile to a new profession/market)
+    see scored jobs within ~20-40s instead of waiting 1-2 hours for the scheduler.
+    """
+    if user_id in _active_initial_scoring_users:
+        return {"ok": True, "status": "already_running", "scored": 0}
+
+    _active_initial_scoring_users.add(user_id)
+    try:
+        async with async_session() as session:
+            result = await session.execute(
+                select(User)
+                .options(selectinload(User.profile))
+                .where(User.id == user_id, User.is_active.is_(True))
+            )
+            user = result.scalar_one_or_none()
+            if not user or not user.profile:
+                return {"ok": False, "reason": "no_profile", "scored": 0}
+
+            countries = profile_target_countries(user.profile)
+            if not countries or not user.profile.target_titles or not (user.profile.resume_text or "").strip():
+                return {"ok": False, "reason": "incomplete_profile", "scored": 0}
+
+            if user.credits <= 0 and not has_unlimited_credits(user):
+                return {"ok": False, "reason": "no_credits", "scored": 0}
+
+            profile_hash = compute_profile_hash(user.profile)
+            scored_result = await session.execute(
+                select(JobScore.job_id).where(
+                    JobScore.user_id == user.id,
+                    JobScore.profile_hash == profile_hash,
+                    JobScore.model_version.in_(valid_score_model_versions()),
+                )
+            )
+            already_scored_ids = {row[0] for row in scored_result.fetchall()}
+
+            hidden_ids = await get_hidden_job_ids(user.id, session)
+            hidden_hashes = await get_hidden_dedup_hashes(user.id, session)
+            hidden_provider_ids, hidden_urls = await get_hidden_job_identities(user.id, session)
+
+            cutoff = datetime.now() - timedelta(days=settings.backfill_max_age_days)
+            all_jobs_result = await session.execute(
+                select(Job)
+                .where(
+                    Job.country.in_(countries),
+                    func.coalesce(Job.posted_at, Job.scraped_at) >= cutoff,
+                    or_(Job.url_status.is_(None), Job.url_status == "active"),
+                )
+                .order_by(Job.posted_at.desc().nulls_last(), Job.scraped_at.desc(), Job.id.desc())
+                .limit(600)
+            )
+            candidate_jobs = list(all_jobs_result.scalars().all())
+
+            def _collect_eligible(jobs_list: list[Job]) -> tuple[list[Job], list[Job]]:
+                t1: list[Job] = []
+                t2: list[Job] = []
+                for job in jobs_list:
+                    if job.id in already_scored_ids:
+                        continue
+                    if (
+                        job.id in hidden_ids
+                        or job.dedup_hash in hidden_hashes
+                        or matches_hidden_job_identity(job, hidden_provider_ids, hidden_urls)
+                    ):
+                        continue
+                    passed, bucket = pre_filter(job, user.profile)
+                    if passed and bucket in ("high", "medium"):
+                        t1.append(job)
+                    elif not passed and bucket == "manager_tier2":
+                        t2.append(job)
+                return t1, t2
+
+            need_ai_t1, need_ai_t2 = _collect_eligible(candidate_jobs)
+
+            # If the DB has fewer than 5 matching jobs for this user's profession
+            # (e.g. a brand-new user in Software, Product, Marketing, Finance),
+            # run a fast targeted mini-scrape across fast API sources first.
+            if len(need_ai_t1) + len(need_ai_t2) < 5:
+                plans = build_user_search_plans([user])
+                params = merge_user_search_plans(plans)
+                if params is not None:
+                    params.queries = list(params.queries[:5])
+                    params.countries = list(params.countries[:3])
+                    fast_aggregator = JobAggregator(
+                        [
+                            AdzunaSource(),
+                            ArbeitnowSource(),
+                            RemotiveSource(),
+                            WTTJSource(),
+                            BerlinStartupJobsSource(),
+                        ]
+                    )
+                    try:
+                        fresh_jobs = await fast_aggregator.search(params, session)
+                        existing_ids = {j.id for j in candidate_jobs}
+                        for fj in fresh_jobs:
+                            if fj.id not in existing_ids:
+                                candidate_jobs.append(fj)
+                        need_ai_t1, need_ai_t2 = _collect_eligible(candidate_jobs)
+                    except Exception as scrape_exc:
+                        logger.warning("Initial mini-scrape failed for user %s: %s", user.id, scrape_exc)
+
+            need_ai_t1.sort(key=lambda job: focus_rank(job, user.profile))
+            need_ai_t2.sort(key=lambda job: focus_rank(job, user.profile))
+            combined = need_ai_t1 + need_ai_t2
+            batch_limit = min(12, settings.max_jobs_per_scoring_batch)
+            to_score = combined[:batch_limit]
+            if not to_score:
+                return {"ok": True, "scored": 0}
+
+            score_fn = _backfill_score_fn()
+            deadline = time.monotonic() + 75.0
+            scores = await _score_backfill_batch(score_fn, to_score, user, session, deadline=deadline)
+            scored_count = len(scores or [])
+            if scored_count and not has_unlimited_credits(user):
+                deducted = min(user.credits, scored_count)
+                if deducted > 0:
+                    user.credits -= deducted
+                    await session.commit()
+
+            from app.api.stats import invalidate_stats_cache  # noqa: PLC0415
+            invalidate_stats_cache(user.id)
+            logger.info("Initial profile scoring finished for user %s: scored %d jobs", user.id, scored_count)
+            return {"ok": True, "scored": scored_count}
+    except Exception as exc:
+        logger.warning("Initial profile scoring failed for user %s: %s", user_id, exc)
+        return {"ok": False, "error": str(exc)[:160], "scored": 0}
+    finally:
+        _active_initial_scoring_users.discard(user_id)

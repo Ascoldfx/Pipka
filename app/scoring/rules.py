@@ -255,6 +255,69 @@ TARGET_TITLE_FILLER_TOKENS = {
     "gn",
 }
 
+GENERIC_SENIORITY_TOKENS = {
+    "senior",
+    "sr",
+    "junior",
+    "jr",
+    "staff",
+    "principal",
+    "lead",
+    "leader",
+    "teamlead",
+    "head",
+    "director",
+    "vp",
+    "svp",
+    "evp",
+    "avp",
+    "vice",
+    "president",
+    "chief",
+    "officer",
+    "manager",
+    "global",
+    "regional",
+    "group",
+    "country",
+    "division",
+    "interim",
+    "acting",
+    "deputy",
+    "gerente",
+    "diretor",
+    "diretora",
+    "leiter",
+    "leiterin",
+    "leitung",
+    "direktor",
+    "direktorin",
+}
+
+JUNIOR_REJECT_KEYWORDS = (
+    "junior",
+    "trainee",
+    "werkstudent",
+    "praktikant",
+    "azubi",
+    "student",
+    "estagiário",
+    "estagiario",
+    "estágio",
+    "estagio",
+    "aprendiz",
+    "júnior",
+    " jr",
+    "jr ",
+)
+
+CUSTOM_ROLE_NOUN_PATTERN = re.compile(
+    r"\b(?:director|head|manager|lead|leader|owner|vp|vice president|chief|officer|"
+    r"engineer|developer|scientist|designer|architect|analyst|specialist|consultant|"
+    r"controller|counsel|executive|partner|advisor|researcher|producer|administrator|"
+    r"diretor|diretora|gerente|leiter|leiterin|leitung|direktor|direktorin)\b"
+)
+
 # Non-English/non-German language requirements → reject
 FOREIGN_LANGUAGE_REQUIRED = [
     # French
@@ -437,16 +500,93 @@ def matches_explicit_target_title(title: str, profile: UserProfile | None) -> bo
     return False
 
 
+def _is_supply_chain_target(title: str) -> bool:
+    """Return True if a target title belongs to the Supply Chain / Operations domain."""
+    norm = _normalise_title(title)
+    if not norm:
+        return False
+    return (
+        any(kw in norm for kw in TITLE_DOMAIN_KEYWORDS)
+        or bool(COO_ROLE_PATTERN.search(norm))
+        or bool(ADJACENT_LEADERSHIP_TITLE_PATTERN.search(norm))
+    )
+
+
+def _targets_supply_chain(profile: UserProfile | None) -> bool:
+    """Return True if the profile has no explicit titles or targets Supply Chain / Operations."""
+    if profile is None or not profile.target_titles:
+        return True
+    non_empty = [t for t in profile.target_titles if t and str(t).strip()]
+    if not non_empty:
+        return True
+    return any(_is_supply_chain_target(str(t)) for t in non_empty)
+
+
+def matches_custom_target_role(title: str, profile: UserProfile | None) -> bool:
+    """Match job titles against non-Supply-Chain target roles configured by the user.
+
+    Supports users from any profession (Software Engineering, Product, Marketing,
+    Finance, Data, HR, Sales, Design, Legal, etc.) without weakening Supply Chain
+    precision when a target role is in Supply Chain / Operations.
+    """
+    if profile is None or not profile.target_titles:
+        return False
+    title_tokens = _target_title_tokens(title)
+    if not title_tokens:
+        return False
+    title_token_set = set(title_tokens)
+    norm_title = _normalise_title(title)
+
+    for raw_target in profile.target_titles:
+        if not raw_target or _is_supply_chain_target(raw_target):
+            continue
+        for variant in expand_queries_for_country([raw_target], "br"):
+            variant_tokens = _target_title_tokens(variant)
+            if not variant_tokens:
+                continue
+            # All tokens of the user's target role appear in the job title
+            # (e.g. "Product Manager" matches "Senior Product Manager - Fintech").
+            if set(variant_tokens).issubset(title_token_set):
+                return True
+            core_tokens = tuple(
+                t for t in variant_tokens if t not in GENERIC_SENIORITY_TOKENS
+            )
+            if not core_tokens:
+                continue
+            if len(core_tokens) >= 2 and set(core_tokens).issubset(title_token_set):
+                return True
+            if (
+                len(core_tokens) == 1
+                and core_tokens[0] in title_token_set
+                and CUSTOM_ROLE_NOUN_PATTERN.search(norm_title)
+            ):
+                return True
+    return False
+
+
 def pre_filter(job: Job, profile: UserProfile | None) -> tuple[bool, str]:
     """Fast rule-based pre-filter. Returns (pass, bucket) where bucket is low/medium/high."""
     title_lower = job.title.lower()
     desc_lower = (job.description or "").lower()
     text = f"{title_lower} {desc_lower}"
     explicit_target_match = matches_explicit_target_title(job.title, profile)
+    # Other professions (IT, Product, Marketing…) match on their own target
+    # roles. A Supply-Chain profile keeps the strict rules below: its generic
+    # targets ("Growth manager", "interim director") would otherwise let
+    # "Growth Engineer" or "Interim Director Finance" into the priority queue
+    # (+153 noise jobs in 14 days of production data, 07.11.2026).
+    custom_role_match = (
+        not _targets_supply_chain(profile)
+        and matches_custom_target_role(job.title, profile)
+    )
+    target_text_lower = " ".join(
+        str(t).lower() for t in (getattr(profile, "target_titles", None) or []) if t
+    )
 
     # Match the complete word so "International" and "Internal" are not
-    # mistaken for internships. An actual internship remains a hard reject.
-    if INTERN_TITLE_PATTERN.search(title_lower):
+    # mistaken for internships. An actual internship remains a hard reject
+    # unless explicitly requested in target_titles.
+    if INTERN_TITLE_PATTERN.search(title_lower) and not INTERN_TITLE_PATTERN.search(target_text_lower):
         return False, "low"
 
     # COO was deliberately removed from this candidate's target directions.
@@ -454,17 +594,31 @@ def pre_filter(job: Job, profile: UserProfile | None) -> tuple[bool, str]:
     if is_non_target_coo(job.title, profile):
         return False, "low"
 
-    if is_non_target_vp(job.title, profile):
+    if not custom_role_match and is_non_target_vp(job.title, profile):
         return False, "low"
 
-    # An exact user target is authoritative over generic title/category rules.
-    # Explicit exclusions and language/location preferences below still apply.
-    if not explicit_target_match and any(kw in title_lower for kw in REJECT_TITLE_KEYWORDS):
-        return False, "low"
+    # Junior keywords are still rejected even on custom domain matches unless
+    # the user explicitly included that junior keyword in target_titles.
+    if custom_role_match and not explicit_target_match:
+        if any(
+            kw in title_lower and kw not in target_text_lower
+            for kw in JUNIOR_REJECT_KEYWORDS
+        ):
+            return False, "low"
+
+    # An exact or custom-profession user target is authoritative over generic
+    # Supply-Chain title/category rules. Explicit exclusions and language/location
+    # preferences below still apply.
+    if not explicit_target_match and not custom_role_match:
+        if any(
+            kw in title_lower and kw not in target_text_lower
+            for kw in REJECT_TITLE_KEYWORDS
+        ):
+            return False, "low"
 
     # "Operations" can mean retail/sales/revenue rather than the user's
     # supply-chain and transformation background.
-    if not explicit_target_match and is_commercial_function_title(job.title):
+    if not explicit_target_match and not custom_role_match and is_commercial_function_title(job.title):
         return False, "low"
 
     # Hard reject: non-English/German language required
@@ -504,9 +658,16 @@ def pre_filter(job: Job, profile: UserProfile | None) -> tuple[bool, str]:
         if description_language not in {"en", "unknown"}:
             return False, "low"
 
-    # Domain check — must be in supply chain / procurement / operations
-    domain_match = explicit_target_match or any(
-        kw in title_lower or kw in desc_lower for kw in DOMAIN_KEYWORDS
+    # Domain check — Supply Chain profiles check DOMAIN_KEYWORDS; non-SC profiles
+    # match against their own custom target roles.
+    supply_chain_enabled = _targets_supply_chain(profile)
+    domain_match = (
+        explicit_target_match
+        or custom_role_match
+        or (
+            supply_chain_enabled
+            and any(kw in title_lower or kw in desc_lower for kw in DOMAIN_KEYWORDS)
+        )
     )
     if not domain_match:
         return False, "low"
@@ -544,9 +705,9 @@ def pre_filter(job: Job, profile: UserProfile | None) -> tuple[bool, str]:
     ):
         return False, "low"
 
-    # Exact targets do not need to rediscover seniority through generic
-    # Director/Head/Manager keywords.
-    if explicit_target_match:
+    # Exact or custom-profession targets do not need to rediscover seniority
+    # through generic Supply Chain Director/Head/Manager keywords.
+    if explicit_target_match or custom_role_match:
         return True, "high"
 
     # Strict match: the target function or the seniority must be visible in

@@ -30,6 +30,7 @@ from app.bot.handlers.settings import (
     profile_field_handler,
     profile_menu_handler,
     profile_text_handler,
+    redeem_command_handler,
 )
 from app.bot.handlers.start import help_handler, start_handler
 from app.bot.handlers.tracker import my_jobs_handler, stats_handler, status_update_handler
@@ -59,6 +60,7 @@ def create_bot_app(post_init_callback=None):
     app.add_handler(CommandHandler("profile", lambda u, c: profile_menu_handler(u, c)))
     app.add_handler(CommandHandler("buy", billing_command_handler))
     app.add_handler(CommandHandler("billing", billing_command_handler))
+    app.add_handler(CommandHandler("redeem", redeem_command_handler))
 
     # Callback queries — menu navigation
     app.add_handler(CallbackQueryHandler(search_menu_handler, pattern="^menu_search$"))

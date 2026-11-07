@@ -5,14 +5,17 @@ import hashlib
 import hmac
 import json
 import logging
+import re
+import secrets
 import uuid
+from datetime import datetime, timezone
 
 import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models.user import PaymentTransaction, User
+from app.models.user import PaymentTransaction, PromoToken, PromoTokenRedemption, User
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +24,37 @@ CRYPTOMUS_API_URL = "https://api.cryptomus.com/v1/payment"
 
 class BillingUnavailableError(RuntimeError):
     """Raised when checkout cannot safely be offered to a user."""
+
+
+class PromoTokenError(ValueError):
+    """Raised when a promo token cannot be created or redeemed."""
+
+
+_PROMO_CODE_RE = re.compile(r"^[A-Z0-9][A-Z0-9_-]{2,63}$")
+_PROMO_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+
+def has_unlimited_credits(user: User | None) -> bool:
+    """Return True when the user is exempt from credit checks and deductions."""
+    if user is None:
+        return False
+    return user.role == "admin" or getattr(user, "subscription_tier", "") == "vip"
+
+
+def normalize_promo_code(raw: str) -> str:
+    """Normalize and validate a promo token code."""
+    code = (raw or "").strip().upper()
+    if not _PROMO_CODE_RE.match(code):
+        raise PromoTokenError("Token must be 3–64 characters (A–Z, 0–9, - or _)")
+    return code
+
+
+def generate_promo_code(prefix: str = "PIPKA") -> str:
+    """Generate a human-friendly random promo token."""
+    clean_prefix = re.sub(r"[^A-Z0-9]", "", (prefix or "PIPKA").upper())[:12] or "PIPKA"
+    part1 = "".join(secrets.choice(_PROMO_ALPHABET) for _ in range(4))
+    part2 = "".join(secrets.choice(_PROMO_ALPHABET) for _ in range(4))
+    return f"{clean_prefix}-{part1}-{part2}"
 
 
 def live_billing_configured() -> bool:
@@ -190,3 +224,159 @@ async def deduct_user_credits(user: User, count: int, session: AsyncSession) -> 
     await session.commit()
     await session.refresh(user)
     return True
+
+
+async def create_promo_token(
+    session: AsyncSession,
+    *,
+    code: str | None = None,
+    token_type: str = "credits",
+    credits_amount: int = 0,
+    max_uses: int = 1,
+    target_email: str | None = None,
+    target_user_id: int | None = None,
+    note: str | None = None,
+    expires_at: datetime | None = None,
+    created_by_user_id: int | None = None,
+) -> PromoToken:
+    """Create a new promo token for credits or VIP unlimited access."""
+    norm_type = (token_type or "credits").strip().lower()
+    if norm_type not in ("credits", "vip"):
+        raise PromoTokenError("Token type must be 'credits' or 'vip'")
+
+    credits_val = int(credits_amount or 0)
+    if credits_val < 0 or credits_val > 1_000_000:
+        raise PromoTokenError("Credits amount must be between 0 and 1,000,000")
+    if norm_type == "credits" and credits_val <= 0:
+        raise PromoTokenError("Credits token must grant at least 1 credit")
+
+    max_uses_val = int(max_uses or 1)
+    if max_uses_val < 1 or max_uses_val > 10_000:
+        raise PromoTokenError("max_uses must be between 1 and 10,000")
+
+    if code and code.strip():
+        final_code = normalize_promo_code(code)
+        existing = (
+            await session.execute(select(PromoToken).where(PromoToken.code == final_code))
+        ).scalar_one_or_none()
+        if existing is not None:
+            raise PromoTokenError(f"Token '{final_code}' already exists")
+    else:
+        prefix = "VIP" if norm_type == "vip" else "PIPKA"
+        for _ in range(10):
+            candidate = generate_promo_code(prefix=prefix)
+            existing = (
+                await session.execute(select(PromoToken).where(PromoToken.code == candidate))
+            ).scalar_one_or_none()
+            if existing is None:
+                final_code = candidate
+                break
+        else:
+            raise PromoTokenError("Could not generate a unique token code")
+
+    clean_email = (target_email or "").strip().lower() or None
+    if clean_email and len(clean_email) > 320:
+        raise PromoTokenError("Target email is too long")
+
+    if target_user_id is not None:
+        target_user = (
+            await session.execute(select(User).where(User.id == target_user_id))
+        ).scalar_one_or_none()
+        if target_user is None:
+            raise PromoTokenError(f"Target user #{target_user_id} not found")
+
+    clean_note = (note or "").strip()[:255] or None
+
+    token = PromoToken(
+        code=final_code,
+        token_type=norm_type,
+        credits_amount=credits_val,
+        max_uses=max_uses_val,
+        uses_count=0,
+        target_email=clean_email,
+        target_user_id=target_user_id,
+        note=clean_note,
+        is_active=True,
+        expires_at=expires_at,
+        created_by_user_id=created_by_user_id,
+    )
+    session.add(token)
+    await session.commit()
+    await session.refresh(token)
+    return token
+
+
+async def redeem_promo_token(
+    user: User, raw_code: str, session: AsyncSession
+) -> PromoTokenRedemption:
+    """Redeem a promo token for a specific user, granting credits and/or VIP status."""
+    code = normalize_promo_code(raw_code)
+
+    result = await session.execute(
+        select(PromoToken).where(PromoToken.code == code).with_for_update()
+    )
+    token = result.scalar_one_or_none()
+    if token is None or not token.is_active:
+        raise PromoTokenError("Invalid or inactive token")
+
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    if token.expires_at is not None and token.expires_at < now_utc:
+        raise PromoTokenError("This token has expired")
+
+    if token.uses_count >= token.max_uses:
+        raise PromoTokenError("This token has reached its maximum number of uses")
+
+    if token.target_user_id is not None and token.target_user_id != user.id:
+        raise PromoTokenError("This token is assigned to another user")
+
+    if token.target_email:
+        user_email = (user.email or "").strip().casefold()
+        if not user_email or user_email != token.target_email.strip().casefold():
+            raise PromoTokenError("This token is assigned to another email address")
+
+    already = (
+        await session.execute(
+            select(PromoTokenRedemption).where(
+                PromoTokenRedemption.token_id == token.id,
+                PromoTokenRedemption.user_id == user.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if already is not None:
+        raise PromoTokenError("You have already redeemed this token")
+
+    granted_vip = token.token_type == "vip"
+    credits_granted = max(0, int(token.credits_amount or 0))
+
+    if granted_vip:
+        user.subscription_tier = "vip"
+    if credits_granted > 0:
+        user.credits += credits_granted
+        user.total_credits_purchased += credits_granted
+
+    token.uses_count += 1
+
+    redemption = PromoTokenRedemption(
+        token_id=token.id,
+        user_id=user.id,
+        credits_granted=credits_granted,
+        granted_vip=granted_vip,
+    )
+    session.add(redemption)
+
+    # Also log a transaction row so the user sees the redemption in Billing history
+    tx = PaymentTransaction(
+        id=str(uuid.uuid4()),
+        user_id=user.id,
+        amount_usd=0.0,
+        credits_added=credits_granted,
+        status="paid",
+        provider="promo_token",
+        provider_tx_id=f"TOKEN:{token.code}",
+    )
+    session.add(tx)
+
+    await session.commit()
+    await session.refresh(user)
+    await session.refresh(redemption)
+    return redemption

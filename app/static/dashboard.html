@@ -6,7 +6,7 @@
 <title>pipka.net</title>
 <script src="/static/js/security.js?v=2.0.3"></script>
 <style>
-  :root, html, body { --bg:#fff; --fg:#111; --muted:#777; --border:#e0e0e0; --hover:#f7f7f7; --green:#2d8a4e; --yellow:#b8860b; --red:#c0392b; --blue:#1565c0; --badge:#f0f0f0; }
+  :root { --bg:#fff; --fg:#111; --muted:#777; --border:#e0e0e0; --hover:#f7f7f7; --green:#2d8a4e; --yellow:#b8860b; --red:#c0392b; --blue:#1565c0; --badge:#f0f0f0; color-scheme: light; }
   :root[data-theme="dark"], html[data-theme="dark"], body[data-theme="dark"], body.dark-mode {
     --bg:#0f0f0f !important;
     --fg:#e8e8e8 !important;
@@ -20,7 +20,9 @@
     --badge:#1e1e1e !important;
     background-color:#0f0f0f !important;
     color:#e8e8e8 !important;
+    color-scheme: dark;
   }
+  html, body { background:var(--bg); color:var(--fg); }
   body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif; background:var(--bg); color:var(--fg); line-height:1.5; font-size:13px; }
 
   /* Guest Mode Strict Scope: hide tabs bar, filters, table, and pagination completely */
@@ -321,6 +323,14 @@
   :root[data-theme="dark"] .pill.running { background:#0d1e2a; }
   :root[data-theme="dark"] .event-item { border-top-color:#2a2a2a; }
   :root[data-theme="dark"] .mini-list span { background:#1e1e1e; }
+  :root[data-theme="dark"] .msg.ok { background:#0d2a14; color:var(--green); }
+  :root[data-theme="dark"] .msg.err { background:#2a0e0e; color:var(--red); }
+  :root[data-theme="dark"] .source-tag.watchlist { background:#2a2008; border-color:#7a5c14; color:#f3d27a; }
+  :root[data-theme="dark"] .url-badge.closed { background:#2a0e0e; color:#f5a3a3; border-color:#5a1f1f; }
+  :root[data-theme="dark"] .url-badge.unreachable,
+  :root[data-theme="dark"] .banner-warning { background:#2a2008; color:#f3d27a; border-color:#5a4510; }
+  .btn-primary { font-family:inherit; border:none; border-radius:999px; background:var(--blue); color:#fff; cursor:pointer; font-weight:600; transition:opacity .18s; }
+  .btn-primary:hover { opacity:0.9; }
 
   /* ── Language picker ── */
   .lang-picker { display:flex; flex-wrap:wrap; gap:8px; padding:4px 0; min-height:40px; }
@@ -432,8 +442,6 @@
   .dedup-src:first-child { background:rgba(37,99,235,.1); color:var(--blue); }
   #ops-dedup-badge { cursor:pointer; text-decoration:underline dotted; }
 </style>
-</head>
-<body>
 
 <script>
 /* ── i18n ── */
@@ -451,8 +459,8 @@ const TRANSLATIONS = {
     'btn.upload':'Click to upload resume (PDF or TXT)',
     'settings.title':'Profile & Search Settings','settings.resume':'Resume',
     'settings.resumeLabel':'Resume text / keywords','settings.resumePlaceholder':'Paste your resume text or key skills...',
-    'settings.targetPos':'Target Positions','settings.targetLabel':'Target job titles (comma-separated)',
-    'settings.targetPlaceholder':'Director Supply Chain, Head of Procurement, VP Operations...',
+    'settings.targetPos':'Target Positions','settings.targetLabel':'Target job titles (comma or new line separated — any profession)',
+    'settings.targetPlaceholder':'e.g. Senior Software Engineer, Product Manager, Marketing Director, Head of Procurement...',
     'settings.watchlist':'Target Companies Watchlist','settings.companiesLabel':'Companies to monitor closely (comma-separated)',
     'settings.companiesPlaceholder':'Nestlé, Unilever, Bayer, Roche, Mars, Mondelez, PepsiCo, Danone...',
     'settings.watchlistHint':'Jobs from these companies will be highlighted and tracked separately.',
@@ -559,25 +567,44 @@ const TRANSLATIONS = {
     'msg.loading':'Cargando...','msg.noJobs':'No se encontraron trabajos.',
     'btn.guest':'Invitado','btn.login':'Iniciar sesión con Google'}};
 
-try {
-  const savedTheme = localStorage.getItem('pipka_theme');
-  if (savedTheme === 'dark') {
+function applyTheme(theme) {
+  const next = theme === 'dark' ? 'dark' : 'light';
+  if (next === 'dark') {
     document.documentElement.setAttribute('data-theme', 'dark');
-    document.addEventListener('DOMContentLoaded', () => {
-      if (document.body) {
-        document.body.setAttribute('data-theme', 'dark');
-        document.body.classList.add('dark-mode');
-      }
-    });
+    if (document.body) {
+      document.body.setAttribute('data-theme', 'dark');
+      document.body.classList.add('dark-mode');
+    }
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+    if (document.body) {
+      document.body.removeAttribute('data-theme');
+      document.body.classList.remove('dark-mode');
+    }
+  }
+  try {
+    localStorage.setItem('pipka_theme', next);
+    localStorage.setItem('theme', next);
+  } catch(e){}
+  const btn = document.getElementById('theme-toggle');
+  if (btn) btn.textContent = next === 'dark' ? '☀️' : '🌙';
+}
+
+try {
+  const savedTheme = localStorage.getItem('pipka_theme') || localStorage.getItem('theme');
+  if (savedTheme === 'dark') {
+    applyTheme('dark');
+    document.addEventListener('DOMContentLoaded', () => applyTheme('dark'));
   }
 } catch(e){}
 
 const _SUPPORTED_LANGS = ['en', 'ru', 'de', 'fr', 'es', 'ua'];
 function _detectLang() {
-  const saved = localStorage.getItem('pipka_lang');
-  if (saved && _SUPPORTED_LANGS.includes(saved)) return saved;
-  const browser = (navigator.language || '').toLowerCase().slice(0,2);
-  return _SUPPORTED_LANGS.includes(browser) ? browser : 'en';
+  try {
+    const saved = localStorage.getItem('pipka_lang');
+    if (saved && _SUPPORTED_LANGS.includes(saved)) return saved;
+  } catch(e){}
+  return 'en';
 }
 let _lang = _detectLang();
 function T(key) { return (TRANSLATIONS[_lang] || TRANSLATIONS.en)[key] || (TRANSLATIONS.en[key] || key); }
@@ -609,109 +636,110 @@ const GUEST_I18N = {
   ru: {
     heroTag: "🤖 Pipka AI Job Matcher",
     heroTitle: "Умная платформа AI-оценки и непрерывного поиска вакансий",
-    heroSubtitle: "Система каждые 3 часа сканирует 10 ведущих европейских и мировых площадок, автоматически сопоставляет требования вакансий с вашим резюме и присылает лучшие совпадения прямо в Telegram и Дашборд.",
+    heroSubtitle: "Система автоматически сканирует 10 ведущих европейских и мировых площадок, сопоставляет требования вакансий с вашим резюме для любой профессии и выводит лучшие совпадения (0–100) прямо в вашем Дашборде.",
     ctaLogin: "🔑 Войти через Google",
     ctaGift: "+50 кредитов",
-    guideHeader: "📖 Пошаговая инструкция по настройке таргетированного поиска:",
+    guideHeader: "📖 Пошаговая инструкция по быстрому старту:",
     step1Title: "1️⃣ Авторизация",
     step1Desc: "Войдите через аккаунт Google (кнопка в правом верхнем углу). При первом входе вы автоматически получите <b>50 бесплатных кредитов</b>.",
     step2Title: "2️⃣ Загрузка резюме",
-    step2Desc: "Перейдите во вкладку <b>Settings</b> → нажмите <b>Upload Resume</b> (PDF/DOCX/TXT). AI создаст семантический вектор вашего опыта.",
-    step3Title: "3️⃣ Параметры поиска",
-    step3Desc: "Укажите целевые должности (Target Job Titles), желаемые страны (Germany, Switzerland...), формат работы (Remote/Hybrid) и минус-слова.",
-    step4Title: "4️⃣ AI-скоринг & Telegram",
-    step4Desc: "Система начнет непрерывный авто-поиск 24/7. Вакансии со скором 70+ будут мгновенно приходить в ваш Telegram!",
+    step2Desc: "Перейдите во вкладку <b>Profile</b> → нажмите <b>Upload Resume</b> (PDF/DOCX/TXT) или вставьте текст резюме.",
+    step3Title: "3️⃣ Любая профессия и страны",
+    step3Desc: "Укажите желаемые должности (IT, Product, Marketing, Finance, Supply Chain и др.), целевые страны и формат работы.",
+    step4Title: "4️⃣ Мгновенный AI-скоринг",
+    step4Desc: "Нажмите Save Settings — AI сразу начнет оценку подходящих вакансий (0–100) с подробным разбором плюсов и рисков!",
     sourcesHeader: "🌐 10 площадок парсинга:"
   },
   en: {
     heroTag: "🤖 Pipka AI Job Matcher",
     heroTitle: "Smart AI Job Scoring & Continuous Scanning Platform",
-    heroSubtitle: "Scans 10 leading European and global job portals every 3 hours, matches candidate experience with job requirements using AI embeddings, and delivers top matches directly to Telegram and Dashboard.",
+    heroSubtitle: "Scans 10 leading European and global job portals continuously, matches your resume against job requirements across any profession, and ranks your top matches (0–100) right in the Dashboard.",
     ctaLogin: "🔑 Sign in with Google",
     ctaGift: "+50 credits free",
-    guideHeader: "📖 Step-by-Step Guide to Targeted Job Search Setup:",
-    step1Title: "1️⃣ Authorization",
-    step1Desc: "Sign in with your Google account (top right button). New accounts automatically receive <b>50 free trial credits</b>.",
+    guideHeader: "📖 Quick 4-Step Setup for Any Profession:",
+    step1Title: "1️⃣ Sign In",
+    step1Desc: "Sign in with your Google account (top right button). New accounts automatically receive <b>50 free starter credits</b>.",
     step2Title: "2️⃣ Upload Resume",
-    step2Desc: "Go to <b>Settings</b> tab → click <b>Upload Resume</b> (PDF/DOCX/TXT). AI creates a semantic vector of your career experience.",
-    step3Title: "3️⃣ Search Parameters",
-    step3Desc: "Specify Target Job Titles, Preferred Countries (Germany, Switzerland...), Work Mode (Remote/Hybrid), and Excluded Keywords.",
-    step4Title: "4️⃣ AI Matching & Telegram",
-    step4Desc: "The automated scanner runs 24/7. Vacancies with a match score of 70+ are delivered instantly to your Telegram!",
+    step2Desc: "Open the <b>Profile</b> tab → click <b>Upload Resume</b> (PDF/DOCX/TXT) or paste your resume text.",
+    step3Title: "3️⃣ Roles & Countries",
+    step3Desc: "Enter your Target Job Titles (Software, Product, Marketing, Finance, Supply Chain, etc.), Target Countries, and Work Mode.",
+    step4Title: "4️⃣ Instant AI Scoring",
+    step4Desc: "Click Save Settings — AI immediately scores matching jobs 0–100 and highlights your 70+ top matches in the dashboard!",
     sourcesHeader: "🌐 10 Parsed Job Platforms:"
   },
   de: {
     heroTag: "🤖 Pipka AI Job Matcher",
     heroTitle: "Intelligente KI-Stellenbewertung & Kontinuierliches Job-Scanning",
-    heroSubtitle: "Durchsucht alle 3 Stunden 10 führende europäische und globale Stellenportale, gleicht Lebensläufe mit Stellenanforderungen per KI ab und liefert Top-Treffer direkt auf Telegram und Dashboard.",
+    heroSubtitle: "Durchsucht kontinuierlich 10 führende europäische und globale Stellenportale, gleicht Ihren Lebenslauf für jede Branche per KI ab und zeigt Top-Treffer (0–100) direkt im Dashboard.",
     ctaLogin: "🔑 Mit Google anmelden",
     ctaGift: "+50 Gratis-Guthaben",
-    guideHeader: "📖 Schritt-für-Schritt-Anleitung zur Einrichtung der gezielten Suche:",
+    guideHeader: "📖 In 4 einfachen Schritten starten:",
     step1Title: "1️⃣ Anmeldung",
     step1Desc: "Melden Sie sich mit Ihrem Google-Konto an. Neue Konten erhalten automatisch <b>50 kostenlose Credits</b>.",
     step2Title: "2️⃣ Lebenslauf hochladen",
-    step2Desc: "Gehen Sie zu <b>Settings</b> → klicken Sie auf <b>Upload Resume</b> (PDF/DOCX/TXT). Die KI erstellt einen Vektor Ihrer Erfahrung.",
-    step3Title: "3️⃣ Suchparameter",
-    step3Desc: "Geben Sie Ziel-Stellentitel, bevorzugte Länder (Deutschland, Schweiz...), Arbeitsformate (Homeoffice/Hybrid) und Ausschlusswörter ein.",
-    step4Title: "4️⃣ KI-Matching & Telegram",
-    step4Desc: "Der automatische Scanner läuft 24/7. Stellenangebote mit einem Score von 70+ werden sofort an Ihr Telegram gesendet!",
+    step2Desc: "Gehen Sie zum Tab <b>Profil</b> → klicken Sie auf <b>Lebenslauf hochladen</b> (PDF/DOCX/TXT).",
+    step3Title: "3️⃣ Zielpositionen & Länder",
+    step3Desc: "Geben Sie Ihre gewünschten Stellentitel (IT, Produkt, Marketing, Finanzen, Einkauf usw.) und Zielländer an.",
+    step4Title: "4️⃣ Sofortiges KI-Scoring",
+    step4Desc: "Nach dem Speichern bewertet die KI passende Stellen sofort von 0–100 direkt in Ihrem Dashboard!",
     sourcesHeader: "🌐 10 geparste Stellenportale:"
   },
   fr: {
     heroTag: "🤖 Pipka AI Job Matcher",
     heroTitle: "Plateforme Intelligente d'Évaluation de Postes par IA",
-    heroSubtitle: "Analyse 10 portails d'emploi européens et mondiaux toutes les 3 heures, évalue l'expérience candidat par rapport aux exigences et envoie les meilleures offres sur Telegram.",
+    heroSubtitle: "Analyse en continu 10 portails d'emploi européens et mondiaux, compare votre CV aux exigences de chaque poste et classe vos meilleures offres (0–100) dans le tableau de bord.",
     ctaLogin: "🔑 Se connecter avec Google",
     ctaGift: "+50 crédits offerts",
-    guideHeader: "📖 Guide étape par étape pour configurer la recherche ciblée:",
+    guideHeader: "📖 Démarrage rapide en 4 étapes:",
     step1Title: "1️⃣ Connexion",
     step1Desc: "Connectez-vous avec votre compte Google. Les nouveaux comptes reçoivent automatiquement <b>50 crédits gratuits</b>.",
     step2Title: "2️⃣ Importer le CV",
-    step2Desc: "Allez dans l'onglet <b>Settings</b> → cliquez sur <b>Upload Resume</b> (PDF/DOCX/TXT). L'IA génère un vecteur sémantique.",
-    step3Title: "3️⃣ Paramètres de recherche",
-    step3Desc: "Spécifiez vos intitulés de poste cibles, pays préférés (Allemagne, Suisse...), mode de travail (Télétravail/Hybride) et mots-clés.",
-    step4Title: "4️⃣ Matching IA & Telegram",
-    step4Desc: "Le scanner tourne 24h/24. Les offres avec un score 70+ sont envoyées instantanément sur votre Telegram!",
+    step2Desc: "Allez dans l'onglet <b>Profile</b> → cliquez sur <b>Upload Resume</b> (PDF/DOCX/TXT).",
+    step3Title: "3️⃣ Postes & Pays",
+    step3Desc: "Indiquez vos intitulés de poste cibles (tous secteurs), pays préférés et mode de travail.",
+    step4Title: "4️⃣ Scoring IA Instantané",
+    step4Desc: "Enregistrez votre profil : l'IA évalue immédiatement les offres correspondantes (0–100) dans votre tableau de bord!",
     sourcesHeader: "🌐 10 Plateformes agrégées:"
   },
   es: {
     heroTag: "🤖 Pipka AI Job Matcher",
     heroTitle: "Plataforma Inteligente de Evaluación de Empleo por IA",
-    heroSubtitle: "Escanea 10 portales de empleo europeos y globales cada 3 horas, evalúa la experiencia del candidato con IA y envía las mejores ofertas a Telegram.",
+    heroSubtitle: "Escanea continuamente 10 portales de empleo europeos y globales, evalúa tu currículum con IA para cualquier profesión y clasifica las mejores ofertas (0–100) en tu panel.",
     ctaLogin: "🔑 Iniciar sesión con Google",
     ctaGift: "+50 créditos gratis",
-    guideHeader: "📖 Guía paso a paso para configurar la búsqueda dirigida:",
+    guideHeader: "📖 Inicio rápido en 4 pasos:",
     step1Title: "1️⃣ Inicio de sesión",
-    step1Desc: "Inicie sesión con su cuenta de Google. Las cuentas nuevas reciben <b>50 créditos gratuitos</b> para empezar.",
+    step1Desc: "Inicia sesión con tu cuenta de Google. Las cuentas nuevas reciben <b>50 créditos gratuitos</b> para empezar.",
     step2Title: "2️⃣ Cargar Currículum",
-    step2Desc: "Vaya a <b>Settings</b> → haga clic en <b>Upload Resume</b> (PDF/DOCX/TXT). La IA crea un vector semántico de su perfil.",
-    step3Title: "3️⃣ Parámetros de búsqueda",
-    step3Desc: "Especifique puestos objetivo, países preferidos (Alemania, Suiza...), modalidad (Remoto/Híbrido) y palabras clave excluidas.",
-    step4Title: "4️⃣ Matching IA y Telegram",
-    step4Desc: "El escáner funciona 24/7. ¡Las vacantes con puntuación de 70+ se envían instantáneamente a su Telegram!",
+    step2Desc: "Ve a la pestaña <b>Perfil</b> → haz clic en <b>Subir currículum</b> (PDF/DOCX/TXT).",
+    step3Title: "3️⃣ Puestos y Países",
+    step3Desc: "Especifica tus puestos objetivo (cualquier sector), países preferidos y modalidad de trabajo.",
+    step4Title: "4️⃣ Puntuación IA Instantánea",
+    step4Desc: "¡Guarda tu perfil y la IA puntuará inmediatamente las vacantes compatibles (0–100) en tu panel!",
     sourcesHeader: "🌐 10 Portales agregados:"
   },
   ua: {
     heroTag: "🤖 Pipka AI Job Matcher",
     heroTitle: "Розумна платформа AI-оцінки та безперервного пошуку вакансій",
-    heroSubtitle: "Система кожні 3 години сканує 10 провідних європейських та світових бірж праці, автоматично зіставляє вимоги вакансій з вашим резюме і надсилає найкращі співпадіння в Telegram та Дашборд.",
+    heroSubtitle: "Система безперервно сканує 10 провідних європейських та світових бірж праці, зіставляє вимоги вакансій з вашим резюме для будь-якої професії та показує найкращі співпадіння (0–100) у Дашборді.",
     ctaLogin: "🔑 Увійти через Google",
     ctaGift: "+50 кредитів",
-    guideHeader: "📖 Покрокова інструкція з налаштування таргетованого пошуку:",
+    guideHeader: "📖 Покрокова інструкція для швидкого старту:",
     step1Title: "1️⃣ Авторизація",
     step1Desc: "Увійдіть через акаунт Google (кнопка у правому верхньому кутку). При першому вході ви автоматично отримаєте <b>50 безкоштовних кредитів</b>.",
     step2Title: "2️⃣ Завантаження резюме",
-    step2Desc: "Перейдіть у вкладку <b>Settings</b> → натисніть <b>Upload Resume</b> (PDF/DOCX/TXT). AI створить семантичний вектор вашого досвіду.",
-    step3Title: "3️⃣ Параметри пошуку",
-    step3Desc: "Вкажіть цільові посади (Target Job Titles), бажані країни (Німеччина, Швейцарія...), формат роботи (Remote/Hybrid) та мінус-слова.",
-    step4Title: "4️⃣ AI-скоринг & Telegram",
-    step4Desc: "Система розпочне безперервний авто-пошук 24/7. Вакансії зі скором 70+ будуть миттєво надходити у ваш Telegram!",
+    step2Desc: "Перейдіть у вкладку <b>Profile</b> → натисніть <b>Upload Resume</b> (PDF/DOCX/TXT) або вставте текст резюме.",
+    step3Title: "3️⃣ Будь-яка професія та країни",
+    step3Desc: "Вкажіть цільові посади (IT, Product, Marketing, Finance, Supply Chain тощо), бажані країни та формат роботи.",
+    step4Title: "4️⃣ Миттєвий AI-скоринг",
+    step4Desc: "Збережіть налаштування — AI одразу почне оцінку вакансій (0–100) прямо у вашому Дашборді!",
     sourcesHeader: "🌐 10 майданчиків парсингу:"
   }
 };
 
-function switchGuestLanguage(lang) {
-  const dict = GUEST_I18N[lang] || GUEST_I18N.ru;
+function switchGuestLanguage(lang, userInitiated=false) {
+  const resolved = GUEST_I18N[lang] ? lang : 'en';
+  const dict = GUEST_I18N[resolved] || GUEST_I18N.en;
   const setHtml = (id, val) => { const el = document.getElementById(id); if(el && val) el.innerHTML = val; };
   setHtml('gh-tag', dict.heroTag);
   setHtml('gh-title', dict.heroTitle);
@@ -729,34 +757,27 @@ function switchGuestLanguage(lang) {
   setHtml('gh-step4-d', dict.step4Desc);
   setHtml('gh-sources-h', dict.sourcesHeader);
 
+  const dd = document.getElementById('guest-lang-dropdown');
+  if (dd && dd.value !== resolved) dd.value = resolved;
+
   const loginBtnLabels = { ru: 'Войти', en: 'Sign in', de: 'Anmelden', fr: 'Connexion', es: 'Iniciar sesión', ua: 'Увійти' };
   const rb = document.getElementById('role-badge');
   if (rb && (typeof S === 'undefined' || !S || !S.authenticated)) {
-    rb.textContent = loginBtnLabels[lang] || 'Login';
+    rb.textContent = loginBtnLabels[resolved] || 'Sign in';
   }
 
-  try { localStorage.setItem('pipka_guest_lang', lang); } catch(e){}
+  try {
+    localStorage.setItem('pipka_guest_lang', resolved);
+    if (userInitiated && _SUPPORTED_LANGS.includes(resolved)) {
+      _lang = resolved;
+      localStorage.setItem('pipka_lang', resolved);
+    }
+  } catch(e){}
 }
 
 function toggleTheme() {
   const isDark = document.documentElement.getAttribute('data-theme') === 'dark' || (document.body && document.body.classList.contains('dark-mode'));
-  const next = isDark ? 'light' : 'dark';
-  if (next === 'dark') {
-    document.documentElement.setAttribute('data-theme', 'dark');
-    if (document.body) {
-      document.body.setAttribute('data-theme', 'dark');
-      document.body.classList.add('dark-mode');
-    }
-  } else {
-    document.documentElement.removeAttribute('data-theme');
-    if (document.body) {
-      document.body.removeAttribute('data-theme');
-      document.body.classList.remove('dark-mode');
-    }
-  }
-  try { localStorage.setItem('pipka_theme', next); } catch(e){}
-  const btn = document.getElementById('theme-toggle');
-  if (btn) btn.textContent = next === 'dark' ? '☀️' : '🌙';
+  applyTheme(isDark ? 'light' : 'dark');
 }
 
 function toggleLogin() {
@@ -782,8 +803,8 @@ window.toggleLogin = toggleLogin;
     <!-- Guest Language Switcher -->
     <div id="guest-lang-select" class="guest-only" style="display:flex;align-items:center;">
       <select id="guest-lang-dropdown" data-change-action="switch-guest-lang" style="background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:4px 8px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">
+        <option value="en" selected>🇬🇧 EN</option>
         <option value="ru">🇷🇺 RU</option>
-        <option value="en">🇬🇧 EN</option>
         <option value="de">🇩🇪 DE</option>
         <option value="fr">🇫🇷 FR</option>
         <option value="es">🇪🇸 ES</option>
@@ -834,7 +855,7 @@ window.toggleLogin = toggleLogin;
   <div class="tab tab-plain auth-only" data-tab="settings" data-action="switch-tab" style="display:none"><span data-i18n="nav.settings">Settings</span></div>
   <div class="tab tab-plain auth-only" data-tab="billing" data-action="switch-tab" id="tab-billing" style="display:none;align-items:center;gap:6px">
     <span>💳 Billing</span>
-    <span id="credits-badge" style="background:#eef2f7;color:var(--fg);font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;">0 cr</span>
+    <span id="credits-badge" style="background:var(--badge);color:var(--fg);font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;">0 cr</span>
   </div>
   <button type="button" id="feedback-trigger" class="tab tab-plain auth-only" data-action="open-feedback" style="display:none;cursor:pointer;border:0;background:transparent;color:inherit;font:inherit;">💬 Feedback</button>
   <div class="tab tab-plain auth-only" data-tab="ops" data-action="switch-tab" id="tab-ops" style="display:none">Ops</div>
@@ -850,17 +871,17 @@ window.toggleLogin = toggleLogin;
         🤖 Pipka AI Job Matcher
       </div>
       <h1 id="gh-title" style="font-size:32px;font-weight:800;letter-spacing:-0.8px;margin-bottom:14px;line-height:1.25;color:var(--fg);">
-        Умная платформа AI-оценки и непрерывного поиска вакансий
+        Smart AI Job Scoring &amp; Continuous Scanning Platform
       </h1>
       <p id="gh-sub" style="color:var(--muted);font-size:15px;line-height:1.6;margin:0 auto 24px;max-width:720px;">
-        Система каждые 3 часа сканирует 10 ведущих европейских и мировых площадок, автоматически сопоставляет требования вакансий с вашим резюме и присылает лучшие совпадения прямо в Telegram и Дашборд.
+        Scans 10 leading European and global job portals continuously, matches your resume against job requirements across any profession, and ranks your top matches (0–100) right in the Dashboard.
       </p>
       
       <!-- CTA Button -->
       <div>
         <a href="/auth/google/login" class="btn-primary" style="display:inline-flex;align-items:center;gap:12px;padding:14px 32px;font-size:16px;font-weight:700;border-radius:999px;text-decoration:none;box-shadow:0 6px 20px rgba(66,133,244,0.3);transition:transform .2s, box-shadow .2s;">
-          <span id="gh-cta-login">🔑 Войти через Google</span>
-          <span id="gh-cta-gift" style="background:rgba(255,255,255,0.25);padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;">+50 кредитов</span>
+          <span id="gh-cta-login">🔑 Sign in with Google</span>
+          <span id="gh-cta-gift" style="background:rgba(255,255,255,0.25);padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;">+50 credits free</span>
         </a>
       </div>
     </div>
@@ -868,35 +889,63 @@ window.toggleLogin = toggleLogin;
     <!-- Step-by-Step Symmetrical 2x2 Grid -->
     <div style="border-top:1px solid var(--border);padding-top:28px;margin-top:28px;text-align:left;">
       <div id="gh-guide-title" style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-bottom:18px;text-align:center;">
-        📖 Пошаговая инструкция по настройке таргетированного поиска:
+        📖 Quick 4-Step Setup for Any Profession:
       </div>
       
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;">
         <div style="background:var(--bg);border:1px solid var(--border);padding:20px;border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,0.02);">
-          <div id="gh-step1-t" style="font-weight:700;font-size:14px;color:var(--blue);margin-bottom:8px;">1️⃣ Авторизация</div>
-          <p id="gh-step1-d" style="font-size:12px;color:var(--muted);line-height:1.5;margin:0;">Войдите через аккаунт Google (кнопка в правом верхнем углу). При первом входе вы автоматически получите <b>50 бесплатных кредитов</b>.</p>
+          <div id="gh-step1-t" style="font-weight:700;font-size:14px;color:var(--blue);margin-bottom:8px;">1️⃣ Sign In</div>
+          <p id="gh-step1-d" style="font-size:12px;color:var(--muted);line-height:1.5;margin:0;">Sign in with your Google account (top right button). New accounts automatically receive <b>50 free starter credits</b>.</p>
         </div>
 
         <div style="background:var(--bg);border:1px solid var(--border);padding:20px;border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,0.02);">
-          <div id="gh-step2-t" style="font-weight:700;font-size:14px;color:var(--green);margin-bottom:8px;">2️⃣ Загрузка резюме</div>
-          <p id="gh-step2-d" style="font-size:12px;color:var(--muted);line-height:1.5;margin:0;">Перейдите во вкладку <b>Settings</b> → нажмите <b>Upload Resume</b> (PDF/DOCX/TXT). AI создаст семантический вектор вашего опыта.</p>
+          <div id="gh-step2-t" style="font-weight:700;font-size:14px;color:var(--green);margin-bottom:8px;">2️⃣ Upload Resume</div>
+          <p id="gh-step2-d" style="font-size:12px;color:var(--muted);line-height:1.5;margin:0;">Open the <b>Profile</b> tab → click <b>Upload Resume</b> (PDF/DOCX/TXT) or paste your resume text.</p>
         </div>
 
         <div style="background:var(--bg);border:1px solid var(--border);padding:20px;border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,0.02);">
-          <div id="gh-step3-t" style="font-weight:700;font-size:14px;color:var(--yellow);margin-bottom:8px;">3️⃣ Параметры поиска</div>
-          <p id="gh-step3-d" style="font-size:12px;color:var(--muted);line-height:1.5;margin:0;">Укажите целевые должности (Target Job Titles), желаемые страны (Germany, Switzerland...), формат работы (Remote/Hybrid) и минус-слова.</p>
+          <div id="gh-step3-t" style="font-weight:700;font-size:14px;color:var(--yellow);margin-bottom:8px;">3️⃣ Roles &amp; Countries</div>
+          <p id="gh-step3-d" style="font-size:12px;color:var(--muted);line-height:1.5;margin:0;">Enter your Target Job Titles (Software, Product, Marketing, Finance, Supply Chain, etc.), Target Countries, and Work Mode.</p>
         </div>
 
         <div style="background:var(--bg);border:1px solid var(--border);padding:20px;border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,0.02);">
-          <div id="gh-step4-t" style="font-weight:700;font-size:14px;color:var(--fg);margin-bottom:8px;">4️⃣ AI-скоринг & Telegram</div>
-          <p id="gh-step4-d" style="font-size:12px;color:var(--muted);line-height:1.5;margin:0;">Система начнет непрерывный авто-поиск 24/7. Вакансии со скором 70+ будут мгновенно приходить в ваш Telegram!</p>
+          <div id="gh-step4-t" style="font-weight:700;font-size:14px;color:var(--fg);margin-bottom:8px;">4️⃣ Instant AI Scoring</div>
+          <p id="gh-step4-d" style="font-size:12px;color:var(--muted);line-height:1.5;margin:0;">Click Save Settings — AI immediately scores matching jobs 0–100 and highlights your 70+ top matches in the dashboard!</p>
         </div>
       </div>
     </div>
 
     <!-- 10 Sources list -->
     <div style="margin-top:24px;background:var(--bg);border:1px solid var(--border);padding:14px 20px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--muted);">
-      <span id="gh-sources-h" style="font-weight:700;">🌐 10 площадок парсинга:</span> Adzuna · JobSpy (Indeed/LinkedIn) · Xing · Jooble · BuiltIn.com · Welcome to the Jungle · Remotive · Arbeitnow · Arbeitsagentur · BerlinStartupJobs
+      <span id="gh-sources-h" style="font-weight:700;">🌐 10 Parsed Job Platforms:</span> Adzuna · JobSpy (Indeed/LinkedIn) · Xing · Jooble · BuiltIn.com · Welcome to the Jungle · Remotive · Arbeitnow · Arbeitsagentur · BerlinStartupJobs
+    </div>
+  </div>
+
+  <!-- Smart Start Banner for New / Unconfigured Users -->
+  <div id="smart-start-banner" class="auth-only" style="display:none;background:var(--hover);border:1.5px solid var(--blue);border-radius:14px;padding:18px 22px;margin:14px 24px 6px;box-shadow:0 4px 16px rgba(66,133,244,0.08);">
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
+      <div>
+        <div id="ss-title" style="font-size:15px;font-weight:700;color:var(--fg);margin-bottom:4px;">🚀 Welcome! Complete 3 quick steps to start your AI job search</div>
+        <div id="ss-sub" style="font-size:12px;color:var(--muted);">Works for any profession — IT, Product, Marketing, Finance, Engineering, Operations, Supply Chain &amp; more.</div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;">
+        <button type="button" id="ss-cta-btn" class="btn-primary" data-action="open-smart-setup" style="padding:9px 20px;font-size:13px;font-weight:600;border-radius:999px;">⚙️ Set Up Profile →</button>
+        <button type="button" id="ss-refresh-btn" class="btn btn-outline" data-action="refresh-jobs-now" style="display:none;padding:8px 16px;font-size:12px;border-radius:999px;">🔄 Refresh</button>
+      </div>
+    </div>
+    <div id="ss-steps" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:14px;">
+      <div id="ss-step-resume" data-action="open-smart-setup" style="cursor:pointer;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:12px;display:flex;align-items:center;gap:10px;">
+        <span id="ss-icon-resume" style="font-size:16px;">1️⃣</span>
+        <div><strong id="ss-lbl-resume">Upload Resume</strong><div id="ss-desc-resume" style="font-size:11px;color:var(--muted);">PDF, DOCX, TXT or paste text</div></div>
+      </div>
+      <div id="ss-step-titles" data-action="open-smart-setup" style="cursor:pointer;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:12px;display:flex;align-items:center;gap:10px;">
+        <span id="ss-icon-titles" style="font-size:16px;">2️⃣</span>
+        <div><strong id="ss-lbl-titles">Target Job Titles</strong><div id="ss-desc-titles" style="font-size:11px;color:var(--muted);">Any roles you want to target</div></div>
+      </div>
+      <div id="ss-step-countries" data-action="open-smart-setup" style="cursor:pointer;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:12px;display:flex;align-items:center;gap:10px;">
+        <span id="ss-icon-countries" style="font-size:16px;">3️⃣</span>
+        <div><strong id="ss-lbl-countries">Target Countries</strong><div id="ss-desc-countries" style="font-size:11px;color:var(--muted);">Select markets to scan</div></div>
+      </div>
     </div>
   </div>
 
@@ -1219,6 +1268,55 @@ window.toggleLogin = toggleLogin;
       </section>
     </div>
 
+    <div class="ops-panels" style="grid-template-columns:1fr">
+      <section class="ops-panel">
+        <div class="panel-head">
+          <h3>🎟️ Токены доступа (Кредиты &amp; VIP)</h3>
+          <span id="ops-tokens-summary">Управление промо-токенами</span>
+        </div>
+        <div id="ops-tokens-panel">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px;align-items:end;">
+            <div class="field" style="margin:0;">
+              <label>Тип токена</label>
+              <select id="pt-type">
+                <option value="credits">💰 Начислить кредиты</option>
+                <option value="vip">👑 VIP Безлимит</option>
+              </select>
+            </div>
+            <div class="field" style="margin:0;" id="pt-credits-wrap">
+              <label>Кол-во кредитов</label>
+              <input type="number" id="pt-credits" value="100" min="0" step="10">
+            </div>
+            <div class="field" style="margin:0;">
+              <label>Свой код (необяз.)</label>
+              <input type="text" id="pt-code" placeholder="АВТО (напр. VIP-ANTON)">
+            </div>
+            <div class="field" style="margin:0;">
+              <label>Макс. активаций</label>
+              <input type="number" id="pt-max-uses" value="1" min="1">
+            </div>
+            <div class="field" style="margin:0;">
+              <label>Привязка к Email (необяз.)</label>
+              <input type="text" id="pt-target-email" placeholder="Любой или email@...">
+            </div>
+            <div class="field" style="margin:0;">
+              <label>User ID (необяз.)</label>
+              <input type="number" id="pt-target-uid" placeholder="Любой">
+            </div>
+            <div class="field" style="margin:0;">
+              <label>Заметка</label>
+              <input type="text" id="pt-note" placeholder="Для кого / комментарий">
+            </div>
+            <div>
+              <button type="button" class="btn" data-action="create-promo-token" style="width:100%;">＋ Создать токен</button>
+            </div>
+          </div>
+          <div id="pt-msg" style="font-size:12px;margin-bottom:10px;"></div>
+          <div id="ops-tokens-list"><div class="ops-empty">Загрузка токенов...</div></div>
+        </div>
+      </section>
+    </div>
+
     <div class="ops-panels" id="ops-dedup-wrap" style="grid-template-columns:1fr">
       <section class="ops-panel">
         <div class="panel-head">
@@ -1233,59 +1331,69 @@ window.toggleLogin = toggleLogin;
 
 <!-- TAB: BILLING -->
 <div class="tab-content" id="tc-billing">
-  <div class="settings-shell" style="max-width:900px;margin:24px auto;">
-    <div style="background:#fff;border:1px solid var(--border);border-radius:16px;padding:24px;box-shadow:0 8px 30px rgba(0,0,0,0.04);margin-bottom:24px;">
+  <div class="settings-shell" style="max-width:900px;margin:24px auto;padding:0 16px;">
+    <div style="background:var(--bg);border:1px solid var(--border);border-radius:16px;padding:24px;box-shadow:0 8px 30px rgba(0,0,0,0.04);margin-bottom:24px;">
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-bottom:20px;">
         <div>
-          <h2 style="font-size:22px;letter-spacing:-0.5px;margin-bottom:4px;">💳 Баланс и Подписка</h2>
-          <p style="color:var(--muted);font-size:13px;">Кредиты расходуются на AI-анализ и скоринг вакансий (1 кредит = 1 вакансия).</p>
+          <h2 style="font-size:22px;letter-spacing:-0.5px;margin-bottom:4px;">💳 Balance &amp; Subscription</h2>
+          <p style="color:var(--muted);font-size:13px;">Credits are used for AI job scoring and matching (1 credit = 1 scored job).</p>
         </div>
         <div style="background:linear-gradient(135deg, #1565c0, #2d8a4e);color:#fff;padding:12px 20px;border-radius:12px;text-align:right;">
-          <div style="font-size:11px;opacity:0.85;text-transform:uppercase;letter-spacing:0.8px;">Доступно кредитов</div>
+          <div style="font-size:11px;opacity:0.85;text-transform:uppercase;letter-spacing:0.8px;" id="billing-credits-label">Available Credits</div>
           <div style="font-size:28px;font-weight:700;" id="billing-credits-val">0</div>
         </div>
+      </div>
+
+      <!-- Promo / Access Token Redemption -->
+      <div style="background:var(--hover);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:20px;">
+        <div style="font-size:13px;font-weight:600;margin-bottom:6px;">🎟️ Have an Access / Promo Token?</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <input type="text" id="billing-token-input" placeholder="Enter token code (e.g. PIPKA-XXXX-XXXX)" style="flex:1;min-width:220px;padding:9px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--fg);font-family:inherit;font-size:13px;text-transform:uppercase;">
+          <button type="button" class="btn" data-action="redeem-token" style="padding:9px 22px;">Activate Token</button>
+        </div>
+        <div id="billing-token-msg" style="font-size:12px;margin-top:8px;"></div>
       </div>
 
       <!-- Pricing Plans -->
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px;margin-top:24px;">
         <!-- Starter Plan -->
-        <div style="border:1px solid var(--border);border-radius:14px;padding:20px;background:#fcfdfe;display:flex;flex-direction:column;justify-content:space-between;">
+        <div style="border:1px solid var(--border);border-radius:14px;padding:20px;background:var(--hover);display:flex;flex-direction:column;justify-content:space-between;">
           <div>
-            <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--blue);background:#eef4fc;padding:3px 8px;border-radius:999px;">Starter</span>
+            <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--blue);background:var(--badge);padding:3px 8px;border-radius:999px;">Starter</span>
             <div style="font-size:32px;font-weight:700;margin:12px 0 4px;">$5 <span style="font-size:14px;font-weight:400;color:var(--muted);">USD</span></div>
-            <div style="font-size:15px;font-weight:600;color:var(--fg);margin-bottom:12px;">200 кредитов / вакансий</div>
+            <div style="font-size:15px;font-weight:600;color:var(--fg);margin-bottom:12px;">200 credits / jobs</div>
             <ul style="font-size:12px;color:var(--muted);padding-left:18px;margin-bottom:20px;line-height:1.6;">
               <li>USDT / USDC (Base, BSC, SOL, ETH, TON)</li>
-              <li>Оплата Банковскими картами</li>
-              <li>Мгновенное зачисление</li>
+              <li>Credit &amp; Debit Cards</li>
+              <li>Instant activation</li>
             </ul>
           </div>
-          <button type="button" class="btn-primary" data-action="start-checkout" data-tier="starter" style="width:100%;padding:10px;font-size:13px;">Купить Starter ($5)</button>
+          <button type="button" class="btn-primary" data-action="start-checkout" data-tier="starter" style="width:100%;padding:10px;font-size:13px;">Buy Starter ($5)</button>
         </div>
 
         <!-- Pro Plan -->
-        <div style="border:2px solid #2d8a4e;border-radius:14px;padding:20px;background:#fff;display:flex;flex-direction:column;justify-content:space-between;position:relative;">
-          <div style="position:absolute;top:-12px;right:20px;background:#2d8a4e;color:#fff;font-size:10px;font-weight:700;padding:2px 10px;border-radius:999px;text-transform:uppercase;">Выгодно</div>
+        <div style="border:2px solid var(--green);border-radius:14px;padding:20px;background:var(--bg);display:flex;flex-direction:column;justify-content:space-between;position:relative;">
+          <div style="position:absolute;top:-12px;right:20px;background:var(--green);color:#fff;font-size:10px;font-weight:700;padding:2px 10px;border-radius:999px;text-transform:uppercase;">Best Value</div>
           <div>
-            <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#2d8a4e;background:#eefaf2;padding:3px 8px;border-radius:999px;">Pro</span>
+            <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--green);background:var(--badge);padding:3px 8px;border-radius:999px;">Pro</span>
             <div style="font-size:32px;font-weight:700;margin:12px 0 4px;">$10 <span style="font-size:14px;font-weight:400;color:var(--muted);">USD</span></div>
-            <div style="font-size:15px;font-weight:600;color:var(--fg);margin-bottom:12px;">1000 кредитов / вакансий</div>
+            <div style="font-size:15px;font-weight:600;color:var(--fg);margin-bottom:12px;">1000 credits / jobs</div>
             <ul style="font-size:12px;color:var(--muted);padding-left:18px;margin-bottom:20px;line-height:1.6;">
               <li>USDT / USDC (Base, BSC, SOL, ETH, TON)</li>
-              <li>Оплата Банковскими картами</li>
-              <li>Максимальная экономия (+$50% выгоды)</li>
+              <li>Credit &amp; Debit Cards</li>
+              <li>Maximum savings (+50% bonus value)</li>
             </ul>
           </div>
-          <button type="button" class="btn-primary" data-action="start-checkout" data-tier="pro" style="width:100%;padding:10px;font-size:13px;background:#2d8a4e;">Купить Pro ($10)</button>
+          <button type="button" class="btn-primary" data-action="start-checkout" data-tier="pro" style="width:100%;padding:10px;font-size:13px;background:var(--green);">Buy Pro ($10)</button>
         </div>
       </div>
     </div>
 
     <!-- History Table -->
-    <div style="background:#fff;border:1px solid var(--border);border-radius:16px;padding:24px;box-shadow:0 8px 30px rgba(0,0,0,0.04);">
-      <h3 style="font-size:16px;margin-bottom:14px;">История пополнений</h3>
+    <div style="background:var(--bg);border:1px solid var(--border);border-radius:16px;padding:24px;box-shadow:0 8px 30px rgba(0,0,0,0.04);">
+      <h3 style="font-size:16px;margin-bottom:14px;">Transaction History</h3>
       <div id="billing-history-wrap">
-        <div style="color:var(--muted);font-size:12px;">Загрузка истории...</div>
+        <div style="color:var(--muted);font-size:12px;">Loading history...</div>
       </div>
     </div>
   </div>
@@ -1304,35 +1412,35 @@ window.toggleLogin = toggleLogin;
 <div class="modal-overlay" id="modal-feedback">
   <div class="modal" style="max-width:520px;">
     <button class="close" data-action="close-feedback">&times;</button>
-    <h2 style="font-size:18px;margin-bottom:6px;">💬 Обратная связь</h2>
-    <p style="font-size:12px;color:var(--muted);margin-bottom:14px;">Задайте вопрос, предложите функцию или сообщите об ошибке.</p>
+    <h2 style="font-size:18px;margin-bottom:6px;">💬 Feedback &amp; Support</h2>
+    <p style="font-size:12px;color:var(--muted);margin-bottom:14px;">Ask a question, suggest a feature, or report an issue.</p>
     
     <div style="display:flex;flex-direction:column;gap:12px;">
       <div>
-        <label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px;">Категория</label>
+        <label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px;">Category</label>
         <select id="fb-category" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;background:var(--bg);color:var(--fg);">
-          <option value="question">❓ Задать вопрос</option>
-          <option value="bug">🐛 Сообщить об ошибке</option>
-          <option value="feature">💡 Предложить функцию</option>
-          <option value="general" selected>💬 Общий отзыв</option>
+          <option value="question">❓ Ask a question</option>
+          <option value="bug">🐛 Report a bug</option>
+          <option value="feature">💡 Suggest a feature</option>
+          <option value="general" selected>💬 General feedback</option>
         </select>
       </div>
 
       <div>
-        <label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px;">Сообщение</label>
-        <textarea id="fb-message" rows="4" placeholder="Ваше сообщение..." style="width:100%;padding:10px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;background:var(--bg);color:var(--fg);resize:vertical;"></textarea>
+        <label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px;">Message</label>
+        <textarea id="fb-message" rows="4" placeholder="Your message..." style="width:100%;padding:10px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;background:var(--bg);color:var(--fg);resize:vertical;"></textarea>
       </div>
 
       <div>
-        <label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px;">Контакт для ответа (email / Telegram)</label>
-        <input type="text" id="fb-contact" placeholder="name@example.com или @username" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;background:var(--bg);color:var(--fg);">
+        <label style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px;">Contact for reply (optional email)</label>
+        <input type="text" id="fb-contact" placeholder="name@example.com" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;background:var(--bg);color:var(--fg);">
       </div>
 
       <div id="fb-status" style="font-size:12px;"></div>
 
       <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px;">
-        <button type="button" class="btn btn-outline" data-action="close-feedback">Отмена</button>
-        <button type="button" class="btn-primary" style="padding:8px 18px;" data-action="submit-feedback">Отправить</button>
+        <button type="button" class="btn btn-outline" data-action="close-feedback">Cancel</button>
+        <button type="button" class="btn-primary" style="padding:8px 18px;" data-action="submit-feedback">Send</button>
       </div>
     </div>
   </div>
@@ -1343,46 +1451,37 @@ window.toggleLogin = toggleLogin;
   <div class="modal" style="max-width:640px;padding:28px;border-radius:16px;">
     <div style="text-align:center;margin-bottom:18px;">
       <div style="font-size:36px;margin-bottom:6px;">🚀</div>
-      <h2 style="font-size:22px;letter-spacing:-0.5px;margin-bottom:6px;">Добро пожаловать в Pipka AI Job Matcher!</h2>
-      <p style="font-size:13px;color:var(--muted);max-width:500px;margin:0 auto;line-height:1.4;">Интеллектуальная платформа непрерывного поиска и AI-оценки вакансий.</p>
+      <h2 style="font-size:22px;letter-spacing:-0.5px;margin-bottom:6px;">Welcome to Pipka AI Job Matcher!</h2>
+      <p style="font-size:13px;color:var(--muted);max-width:520px;margin:0 auto;line-height:1.45;">Smart AI job discovery &amp; scoring for any profession — Software, Product, Marketing, Finance, Operations, Supply Chain &amp; more.</p>
     </div>
 
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:18px;">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
       <div style="background:var(--hover);border:1px solid var(--border);padding:12px;border-radius:10px;">
-        <div style="font-weight:700;font-size:12px;margin-bottom:4px;color:var(--blue);">🤖 Автоматический AI-сканер</div>
-        <p style="font-size:11px;color:var(--muted);line-height:1.35;">Опрашивает площадки каждые 3 часа, оценивает совпадение с вашим резюме и присылает лучшие вакансии.</p>
+        <div style="font-weight:700;font-size:12px;margin-bottom:4px;color:var(--blue);">🤖 Instant &amp; Continuous AI Scoring</div>
+        <p style="font-size:11px;color:var(--muted);line-height:1.35;">Scores vacancies 0–100 against your resume and target titles, surfacing your 70+ top matches in the dashboard.</p>
       </div>
       <div style="background:var(--hover);border:1px solid var(--border);padding:12px;border-radius:10px;">
-        <div style="font-weight:700;font-size:12px;margin-bottom:4px;color:var(--green);">🎁 50 Бесплатных Кредитов</div>
-        <p style="font-size:11px;color:var(--muted);line-height:1.35;">Вам зачислено 50 стартовых проверок для тестирования и скоринга вакансий.</p>
+        <div style="font-weight:700;font-size:12px;margin-bottom:4px;color:var(--green);">🎁 50 Free Starter Credits</div>
+        <p style="font-size:11px;color:var(--muted);line-height:1.35;">Your account includes 50 free AI scoring credits (or activate a VIP promo token in Billing).</p>
       </div>
     </div>
 
-    <div style="background:var(--bg);border:1px solid var(--border);padding:14px;border-radius:12px;margin-bottom:20px;">
-      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);margin-bottom:8px;">🌐 10 Источников вакансий:</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:11px;color:var(--fg);">
-        <div>• Adzuna (Германия, ЕС, США)</div>
-        <div>• Welcome to the Jungle (WTTJ)</div>
-        <div>• JobSpy (Indeed / LinkedIn)</div>
-        <div>• Remotive (Global Remote)</div>
-        <div>• Xing (DACH сеть)</div>
-        <div>• Arbeitnow (DACH Стартапы)</div>
-        <div>• Jooble (Stepstone, Monster)</div>
-        <div>• Arbeitsagentur (ФРГ)</div>
-        <div>• BuiltIn.com (Tech & Startups)</div>
-        <div>• BerlinStartupJobs (Берлин)</div>
-      </div>
+    <div style="background:var(--bg);border:1px solid var(--border);padding:14px;border-radius:12px;margin-bottom:20px;font-size:12px;line-height:1.6;">
+      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);margin-bottom:6px;">⚡ How to start in 60 seconds:</div>
+      <div>1️⃣ <strong>Upload your Resume</strong> (PDF, DOCX, TXT) or paste your experience in the <b>Profile</b> tab.</div>
+      <div>2️⃣ <strong>Enter Target Job Titles</strong> (any field/profession) and select <strong>Target Countries</strong>.</div>
+      <div>3️⃣ Click <strong>Save Settings</strong> — AI will immediately score your first matching jobs!</div>
     </div>
 
     <div style="text-align:center;">
-      <button type="button" class="btn-primary" style="padding:10px 32px;font-size:14px;font-weight:600;border-radius:999px;" data-action="complete-onboarding">Начать работу с Pipka AI 🚀</button>
+      <button type="button" class="btn-primary" style="padding:10px 32px;font-size:14px;font-weight:600;border-radius:999px;" data-action="complete-onboarding">Set Up My Profile 🚀</button>
     </div>
   </div>
 </div>
 
 <script>
 /* ── State ── */
-const S = { page:1, perPage:50, sort:'date', order:'desc', totalPages:1, tabStatus:'', role:'guest', authenticated:false, activeTab:'jobs', opsWindow:24 };
+const S = { page:1, perPage:50, sort:'date', order:'desc', totalPages:1, tabStatus:'', role:'guest', authenticated:false, activeTab:'jobs', opsWindow:24, hasResume:false, hasTitles:false, hasCountries:false, profileComplete:false, scoredJobs:0, scoringInProgress:false, initialScoreFilterApplied:false };
 const $ = id => document.getElementById(id);
 
 /* ── Language Picker ── */
@@ -1483,22 +1582,6 @@ function setWorkMode(mode){
 function toggleWMDrop(e){ e&&e.stopPropagation(); const d=$('wm-drop'); if(d) d.classList.toggle('open'); }
 function closeWMDrop(){ const d=$('wm-drop'); if(d) d.classList.remove('open'); }
 
-/* ── Dark Mode ── */
-(function() {
-  const saved = localStorage.getItem('theme');
-  if (saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-    document.documentElement.setAttribute('data-theme', 'dark');
-    document.getElementById('theme-toggle') && (document.getElementById('theme-toggle').textContent = '☀️');
-  }
-})();
-
-function toggleTheme() {
-  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-  document.documentElement.setAttribute('data-theme', isDark ? 'light' : 'dark');
-  localStorage.setItem('theme', isDark ? 'light' : 'dark');
-  $('theme-toggle').textContent = isDark ? '🌙' : '☀️';
-}
-
 /* ── Tabs ── */
 function switchTab(name, save=true) {
   S.activeTab = name;
@@ -1552,9 +1635,10 @@ async function submitFeedback() {
   const message = ($('fb-message').value || '').trim();
   const category = $('fb-category').value;
   const contact = ($('fb-contact').value || '').trim();
+  const isRu = _lang === 'ru' || _lang === 'ua';
 
   if (!message || message.length < 5) {
-    setFeedbackStatus('Пожалуйста, введите сообщение (минимум 5 символов).', 'red');
+    setFeedbackStatus(isRu ? 'Пожалуйста, введите сообщение (минимум 5 символов).' : 'Please enter a message (at least 5 characters).', 'red');
     return;
   }
 
@@ -1568,14 +1652,14 @@ async function submitFeedback() {
     let data = {};
     try { data = raw ? JSON.parse(raw) : {}; } catch (_) {}
     if (res.ok && data.ok) {
-      setFeedbackStatus('✅ Спасибо! Отзыв успешно отправлен.', 'green', true);
+      setFeedbackStatus(isRu ? '✅ Спасибо! Отзыв успешно отправлен.' : '✅ Thank you! Your feedback has been sent.', 'green', true);
       setTimeout(() => closeFeedbackModal(), 1800);
     } else {
       const detail = typeof data.detail === 'string' ? data.detail : `HTTP ${res.status}`;
-      setFeedbackStatus(`Ошибка: ${detail}`, 'red');
+      setFeedbackStatus(`${isRu ? 'Ошибка' : 'Error'}: ${detail}`, 'red');
     }
   } catch (err) {
-    setFeedbackStatus(`Ошибка сети: ${err.message}`, 'red');
+    setFeedbackStatus(`${isRu ? 'Ошибка сети' : 'Network error'}: ${err.message}`, 'red');
   }
 }
 
@@ -1601,6 +1685,48 @@ document.querySelectorAll('[data-action="close-feedback"]').forEach(button => {
   });
 });
 
+function updateSmartStartBanner() {
+  const banner = $('smart-start-banner');
+  if (!banner || !S.authenticated) {
+    if (banner) banner.style.display = 'none';
+    return;
+  }
+  const setStep = (stepId, iconId, done, doneIcon='✅') => {
+    const stepEl = $(stepId);
+    const iconEl = $(iconId);
+    if (stepEl) stepEl.style.borderColor = done ? 'var(--green)' : 'var(--border)';
+    if (iconEl) iconEl.textContent = done ? doneIcon : (stepId.includes('resume') ? '1️⃣' : stepId.includes('titles') ? '2️⃣' : '3️⃣');
+  };
+  setStep('ss-step-resume', 'ss-icon-resume', S.hasResume);
+  setStep('ss-step-titles', 'ss-icon-titles', S.hasTitles);
+  setStep('ss-step-countries', 'ss-icon-countries', S.hasCountries);
+
+  const titleEl = $('ss-title');
+  const subEl = $('ss-sub');
+  const ctaBtn = $('ss-cta-btn');
+  const refreshBtn = $('ss-refresh-btn');
+  const stepsEl = $('ss-steps');
+
+  if (!S.profileComplete) {
+    banner.style.display = 'block';
+    if (stepsEl) stepsEl.style.display = 'grid';
+    if (titleEl) titleEl.textContent = '🚀 Welcome! Complete 3 quick steps to start your AI job search';
+    if (subEl) subEl.textContent = 'Works for any profession — IT, Product, Marketing, Finance, Engineering, Operations, Supply Chain & more.';
+    if (ctaBtn) { ctaBtn.style.display = 'inline-flex'; ctaBtn.textContent = '⚙️ Set Up Profile →'; }
+    if (refreshBtn) refreshBtn.style.display = 'none';
+  } else if (S.scoringInProgress || S.scoredJobs === 0) {
+    banner.style.display = 'block';
+    if (stepsEl) stepsEl.style.display = 'none';
+    if (titleEl) titleEl.textContent = '⏳ Profile ready! AI is scoring your matching jobs (~30s)...';
+    if (subEl) subEl.textContent = 'Your first AI scores will appear automatically, or click Refresh to check now.';
+    if (ctaBtn) { ctaBtn.style.display = 'inline-flex'; ctaBtn.textContent = '⚙️ Edit Profile'; }
+    if (refreshBtn) refreshBtn.style.display = 'inline-flex';
+  } else {
+    banner.style.display = 'none';
+  }
+}
+window.updateSmartStartBanner = updateSmartStartBanner;
+
 async function completeOnboarding() {
   const m = $('modal-onboarding');
   if (m) m.classList.remove('open');
@@ -1608,6 +1734,9 @@ async function completeOnboarding() {
     await fetch('/api/onboarding/complete', {method: 'POST'});
   } catch (err) {
     console.error('completeOnboarding error:', err);
+  }
+  if (!S.profileComplete) {
+    switchTab('settings');
   }
 }
 
@@ -1618,38 +1747,44 @@ async function loadBillingInfo() {
     const data = await res.json();
 
     const creditsVal = $('billing-credits-val');
-    if (creditsVal) creditsVal.textContent = data.credits;
+    const creditsLbl = $('billing-credits-label');
+    const isUnlimited = !!data.unlimited_credits || data.subscription_tier === 'vip';
+    if (creditsVal) creditsVal.textContent = isUnlimited ? '∞ VIP' : data.credits;
+    if (creditsLbl) creditsLbl.textContent = isUnlimited ? 'VIP Unlimited Status' : 'Available Credits';
 
     const badge = $('credits-badge');
-    if (badge) badge.textContent = data.credits + ' cr';
+    if (badge) badge.textContent = isUnlimited ? '∞ VIP' : (data.credits + ' cr');
 
     const historyWrap = $('billing-history-wrap');
     if (historyWrap) {
       if (!data.history || data.history.length === 0) {
-        historyWrap.innerHTML = '<div style="color:var(--muted);font-size:12px;">Покупок пока не было.</div>';
+        historyWrap.innerHTML = '<div style="color:var(--muted);font-size:12px;">No transactions yet.</div>';
       } else {
         let html = '<table style="width:100%;font-size:12px;border-collapse:collapse;">';
         html += '<tr style="border-bottom:1px solid var(--border);text-align:left;color:var(--muted);">' +
-                '<th style="padding:8px 6px;">Дата</th><th style="padding:8px 6px;">Сумма</th><th style="padding:8px 6px;">Кредиты</th><th style="padding:8px 6px;">Статус</th><th style="padding:8px 6px;">Действие</th></tr>';
+                '<th style="padding:8px 6px;">Date</th><th style="padding:8px 6px;">Amount</th><th style="padding:8px 6px;">Credits</th><th style="padding:8px 6px;">Status</th><th style="padding:8px 6px;">Action</th></tr>';
 
         for (const tx of data.history) {
           const dt = tx.created_at ? new Date(tx.created_at).toLocaleDateString('de-DE') : '—';
           const statusPill = tx.status === 'paid'
-            ? '<span style="color:var(--green);font-weight:600;">✅ Оплачено</span>'
-            : (tx.status === 'pending' ? '<span style="color:var(--yellow);font-weight:600;">⏳ Ожидает оплаты</span>' : '<span style="color:var(--muted);">' + tx.status + '</span>');
+            ? '<span style="color:var(--green);font-weight:600;">✅ Paid</span>'
+            : (tx.status === 'pending' ? '<span style="color:var(--yellow);font-weight:600;">⏳ Pending</span>' : '<span style="color:var(--muted);">' + esc(tx.status) + '</span>');
 
           let actionBtn = '—';
           if (tx.status === 'pending' && tx.payment_url) {
-            actionBtn = `<a href="${tx.payment_url}" target="_blank" style="color:var(--blue);font-weight:600;text-decoration:none;">Оплатить ↗</a>`;
+            actionBtn = `<a href="${safeUrl(tx.payment_url)}" target="_blank" style="color:var(--blue);font-weight:600;text-decoration:none;">Pay ↗</a>`;
             if (data.test_mode) {
-              actionBtn += ` &nbsp;|&nbsp; <button type="button" data-action="test-fulfill" data-tx-id="${attr(tx.id)}" style="font-size:11px;padding:3px 8px;cursor:pointer;border-radius:4px;border:1px solid var(--border);background:#fff;">[Тестовая Оплата]</button>`;
+              actionBtn += ` &nbsp;|&nbsp; <button type="button" data-action="test-fulfill" data-tx-id="${attr(tx.id)}" style="font-size:11px;padding:3px 8px;cursor:pointer;border-radius:4px;border:1px solid var(--border);background:var(--bg);color:var(--fg);">[Test Pay]</button>`;
             }
           }
 
-          html += `<tr style="border-bottom:1px solid #f0f2f5;">
+          const amountLabel = tx.amount_usd === 0 ? '🎁 Token' : `$${tx.amount_usd} USD`;
+          const creditsLabel = tx.credits_added > 0 ? `+${tx.credits_added}` : '👑 VIP';
+
+          html += `<tr style="border-bottom:1px solid var(--border);">
             <td style="padding:8px 6px;">${dt}</td>
-            <td style="padding:8px 6px;font-weight:600;">$${tx.amount_usd} USD</td>
-            <td style="padding:8px 6px;">+${tx.credits_added}</td>
+            <td style="padding:8px 6px;font-weight:600;">${amountLabel}</td>
+            <td style="padding:8px 6px;">${creditsLabel}</td>
             <td style="padding:8px 6px;">${statusPill}</td>
             <td style="padding:8px 6px;">${actionBtn}</td>
           </tr>`;
@@ -1663,6 +1798,44 @@ async function loadBillingInfo() {
   }
 }
 
+async function redeemPromoToken() {
+  const input = $('billing-token-input');
+  const msgEl = $('billing-token-msg');
+  if (!input || !msgEl) return;
+  const code = (input.value || '').trim();
+  if (!code) {
+    msgEl.style.color = 'var(--red)';
+    msgEl.textContent = 'Please enter a token code.';
+    return;
+  }
+  msgEl.style.color = 'var(--muted)';
+  msgEl.textContent = 'Activating token...';
+  try {
+    const res = await fetch('/api/billing/redeem', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({code})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      msgEl.style.color = 'var(--red)';
+      msgEl.textContent = '❌ ' + (data.detail || 'Invalid or expired token');
+      return;
+    }
+    const parts = [];
+    if (data.granted_vip) parts.push('👑 VIP Unlimited status activated');
+    if (data.credits_added > 0) parts.push(`+${data.credits_added} credits added`);
+    msgEl.style.color = 'var(--green)';
+    msgEl.textContent = '✅ Token activated! ' + parts.join(' · ');
+    input.value = '';
+    loadBillingInfo();
+  } catch (err) {
+    msgEl.style.color = 'var(--red)';
+    msgEl.textContent = '❌ Network error: ' + err.message;
+  }
+}
+window.redeemPromoToken = redeemPromoToken;
+
 async function startCheckout(tier) {
   try {
     const res = await fetch('/api/billing/checkout', {
@@ -1671,7 +1844,7 @@ async function startCheckout(tier) {
       body: JSON.stringify({package_tier: tier})
     });
     if (!res.ok) {
-      alert('Ошибка при создании счета');
+      alert('Failed to create invoice');
       return;
     }
     const data = await res.json();
@@ -1680,7 +1853,7 @@ async function startCheckout(tier) {
       loadBillingInfo();
     }
   } catch (err) {
-    alert('Ошибка соединения: ' + err.message);
+    alert('Connection error: ' + err.message);
   }
 }
 
@@ -1688,11 +1861,11 @@ async function testFulfill(txId) {
   try {
     const res = await fetch('/api/billing/test-fulfill/' + txId, {method: 'POST'});
     if (res.ok) {
-      alert('Кредиты успешно зачислены!');
+      alert('Credits added successfully!');
       loadBillingInfo();
     }
   } catch (err) {
-    alert('Ошибка: ' + err.message);
+    alert('Error: ' + err.message);
   }
 }
 
@@ -1800,6 +1973,20 @@ async function loadStats(){
     setStat('tab-inbox-count',  d.inbox||0);
     setStat('tab-applied-count',d.applied||0);
     setStat('tab-rejected-count',d.rejected||0);
+    S.scoredJobs = Number(d.scored || 0);
+    if (S.scoredJobs > 0) S.scoringInProgress = false;
+    if (S.authenticated && !S.initialScoreFilterApplied) {
+      S.initialScoreFilterApplied = true;
+      const fScoreEl = $('f-score');
+      if (fScoreEl) {
+        const nextVal = S.scoredJobs > 0 ? '70' : '0';
+        if (fScoreEl.value !== nextVal) {
+          fScoreEl.value = nextVal;
+          loadJobs();
+        }
+      }
+    }
+    updateSmartStartBanner();
     // Populate source filter dynamically from live data
     const sel = $('f-source');
     if(sel && d.sources){
@@ -1837,7 +2024,7 @@ async function loadJobs(){
     $('prev-btn').disabled=data.page<=1; $('next-btn').disabled=data.page>=data.pages;
     // Search counter badge
     const sc=$('search-count');
-    if(sc){ const q=$('f-search').value.trim(); sc.textContent=`${fmtNumber(data.total)} вак.`; sc.style.display=q?'inline':'none'; }
+    if(sc){ const q=$('f-search').value.trim(); sc.textContent=`${fmtNumber(data.total)} ${(_lang==='ru'||_lang==='ua')?'вак.':'jobs'}`; sc.style.display=q?'inline':'none'; }
     if(!data.jobs.length){tbody.innerHTML=`<tr><td colspan="6" class="loading">${T('msg.noJobs')}</td></tr>`;return;}
     let rows='';
     for(let i=0;i<data.jobs.length;i++){
@@ -1867,14 +2054,17 @@ function jobRow(j){
   const sc=j.score>=70?'high':j.score>=40?'mid':j.score!=null?'low':'none';
   const date=j.posted_at?new Date(j.posted_at).toLocaleDateString('de-DE'):'';
   const dq=j.data_quality||'partial';
-  const dqTitle=dq==='full'?'Полное описание доступно':'Описание отсутствует или неполное — оценка приблизительная';
+  const isRu = _lang === 'ru' || _lang === 'ua';
+  const dqTitle=dq==='full'
+    ? (isRu ? 'Полное описание доступно' : 'Full description available')
+    : (isRu ? 'Описание отсутствует или неполное — оценка приблизительная' : 'Description missing or partial — score is approximate');
   // url_status badges. Server hides 'closed' by default; they only appear when
   // the user ticked "Show closed". 'unreachable' is shown by default — it's a
   // soft signal, not a confirmed close.
   const closedBadge = j.url_status === 'closed'
-    ? `<span class="url-badge closed" title="Сайт-источник вернул 404/410 — вакансия снята">🚫 закрыта</span>`
+    ? `<span class="url-badge closed" title="${isRu ? 'Сайт-источник вернул 404/410 — вакансия снята' : 'Source returned 404/410 — listing is closed'}">🚫 ${isRu ? 'закрыта' : 'closed'}</span>`
     : j.url_status === 'unreachable'
-      ? `<span class="url-badge unreachable" title="Сайт-источник не отвечает — статус неизвестен">⚠ недоступна</span>`
+      ? `<span class="url-badge unreachable" title="${isRu ? 'Сайт-источник не отвечает — статус неизвестен' : 'Source is unreachable — status unknown'}">⚠ ${isRu ? 'недоступна' : 'unreachable'}</span>`
       : '';
   const rowCls = j.url_status === 'closed' ? ' class="job-closed"' : '';
   return `<tr${rowCls}>
@@ -1956,15 +2146,17 @@ async function loadProfile(){
 }
 
 async function saveProfile(){
+  const resumeVal = ($('s-resume').value || '').trim();
+  const titlesVal = ($('s-titles').value || '').trim();
+  const activeCountries = Array.from(document.querySelectorAll('#s-countries-grid .country-item.active')).map(el => el.dataset.code);
   const fd=new FormData();
-  fd.append('resume_text',$('s-resume').value);
-  fd.append('target_titles',$('s-titles').value);
+  fd.append('resume_text',resumeVal);
+  fd.append('target_titles',titlesVal);
   fd.append('excluded_keywords', _excludedKws.join(', '));
   if($('s-excluded-companies')) fd.append('excluded_companies',$('s-excluded-companies').value);
   fd.append('english_only', $('s-english-only') && $('s-english-only').checked ? '1' : '0');
   if($('s-companies')) fd.append('target_companies',$('s-companies').value);
   fd.append('work_mode',_workMode);
-  const activeCountries = Array.from(document.querySelectorAll('#s-countries-grid .country-item.active')).map(el => el.dataset.code);
   fd.append('preferred_countries', activeCountries.join(','));
   const hiddenCountries = Array.from(document.querySelectorAll('#s-hidden-countries-grid .country-item.active')).map(el => el.dataset.code);
   fd.append('hidden_countries', hiddenCountries.join(','));
@@ -1972,8 +2164,24 @@ async function saveProfile(){
     const r=await fetch('/api/profile',{method:'POST',body:fd});
     const d=await r.json();
     const errorMessage=esc(d.detail||d.error||'Error saving');
-    $('settings-msg').innerHTML=d.ok?'<div class="msg ok">Settings saved!</div>':`<div class="msg err">${errorMessage}</div>`;
-    setTimeout(()=>$('settings-msg').innerHTML='',3000);
+    if (d.ok) {
+      S.hasResume = !!resumeVal;
+      S.hasTitles = !!titlesVal;
+      S.hasCountries = activeCountries.length > 0;
+      S.profileComplete = !!(S.hasResume && S.hasTitles && S.hasCountries);
+      if (d.scoring_started) {
+        S.scoringInProgress = true;
+        $('settings-msg').innerHTML = '<div class="msg ok">✅ Settings saved! AI is now scoring your matching jobs (~30s)...</div>';
+        setTimeout(() => { loadStats(); loadJobs(); }, 12000);
+        setTimeout(() => { S.scoringInProgress = false; loadStats(); loadJobs(); }, 30000);
+      } else {
+        $('settings-msg').innerHTML = '<div class="msg ok">✅ Settings saved!</div>';
+      }
+      updateSmartStartBanner();
+    } else {
+      $('settings-msg').innerHTML=`<div class="msg err">${errorMessage}</div>`;
+    }
+    setTimeout(()=>$('settings-msg').innerHTML='',5000);
   }catch(e){$('settings-msg').innerHTML='<div class="msg err">Network error</div>';}
 }
 
@@ -2035,7 +2243,11 @@ async function doAction(jobId,action,btn){
     }
     const data = await resp.json().catch(()=>({}));
     if(data.auto_excluded){
-      showToast(`🚫 Компания «${data.auto_excluded}» добавлена в исключения (5 отклонений)`);
+      const isRu = _lang === 'ru' || _lang === 'ua';
+      showToast(isRu
+        ? `🚫 Компания «${data.auto_excluded}» добавлена в исключения (5 отклонений)`
+        : `🚫 Company "${data.auto_excluded}" added to exclusions (5 rejections)`
+      );
     }
     loadJobs(); loadStats();
   }catch(e){console.error('doAction error:',e)}
@@ -2378,8 +2590,9 @@ async function loadOpsOverview(force=false){
           </div>
         `).join('')
       : '<div class="ops-empty">Событий пока не записано.</div>';
-    // ── Users panel ──
+    // ── Users & Promo Tokens panels ──
     loadDedupPanel();
+    loadPromoTokensPanel();
 
     if(usersEl && d.users) {
       const u = d.users;
@@ -2404,7 +2617,8 @@ async function loadOpsOverview(force=false){
               <th>Имя</th>
               <th>Email</th>
               <th>Авторизация</th>
-              <th>Роль</th>
+              <th>Роль / Тариф</th>
+              <th>Кредиты</th>
               <th>Рынки</th>
               <th>Очередь / скорость</th>
               <th>Оценок (период)</th>
@@ -2417,10 +2631,11 @@ async function loadOpsOverview(force=false){
           <tbody>
             ${u.activity.map(a => `
               <tr>
-                <td><strong>${esc(a.name)}</strong></td>
+                <td><strong>${esc(a.name)}</strong> <span style="font-size:10px;color:var(--muted)">#${a.id}</span></td>
                 <td><span style="font-size:11px;color:var(--muted)">${esc(a.email)}</span></td>
                 <td><span class="pill ${a.auth.includes('telegram') ? 'running' : 'success'}" style="font-size:10px">${esc(a.auth||'—')}</span></td>
-                <td>${a.role === 'admin' ? '<span class="pill warning">admin</span>' : '<span style="color:var(--muted)">user</span>'}</td>
+                <td>${a.role === 'admin' ? '<span class="pill warning">admin</span>' : (a.tier === 'vip' ? '<span class="pill success">👑 vip</span>' : '<span style="color:var(--muted)">' + esc(a.tier || 'free') + '</span>')}</td>
+                <td><strong>${a.role === 'admin' || a.tier === 'vip' ? '∞' : fmtNumber(a.credits ?? 0)}</strong></td>
                 <td><span style="font-size:11px">${esc((a.target_countries || []).join(', ').toUpperCase() || '—')}</span></td>
                 <td>
                   <strong>${fmtNumber(a.queue_pending || 0)}</strong>
@@ -2443,6 +2658,7 @@ async function loadOpsOverview(force=false){
                 <td>
                   <div class="actions-wrap">
                     <button data-action="view-admin-user" data-user-id="${a.id}" title="View Profile">🔍</button>
+                    <button data-action="prefill-token-user" data-user-id="${a.id}" data-user-email="${attr(a.email === '—' ? '' : a.email)}" data-user-name="${attr(a.name)}" title="Create token for user">🎟️</button>
                     ${a.role !== 'admin' ? `<button data-action="delete-user" data-user-id="${a.id}" data-user-name="${attr(a.name)}" title="Delete User" style="color:var(--red)">🗑️</button>` : ''}
                   </div>
                 </td>
@@ -2563,35 +2779,173 @@ async function deleteUser(userId, userName) {
   }
 }
 
-function toggleTheme() {
-  const current = document.documentElement.getAttribute('data-theme') || 'light';
-  const next = current === 'dark' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', next);
-  try { localStorage.setItem('pipka_theme', next); } catch(e){}
-  const btn = document.getElementById('theme-toggle');
-  if (btn) btn.textContent = next === 'dark' ? '☀️' : '🌙';
+async function loadPromoTokensPanel() {
+  const listEl = $('ops-tokens-list');
+  const summaryEl = $('ops-tokens-summary');
+  if (!listEl) return;
+  try {
+    const res = await fetch('/api/admin/tokens', {cache: 'no-store'});
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const tokens = data.tokens || [];
+    if (summaryEl) summaryEl.textContent = `${tokens.length} токенов`;
+    if (!tokens.length) {
+      listEl.innerHTML = '<div class="ops-empty">Токенов пока не создано.</div>';
+      return;
+    }
+    listEl.innerHTML = `
+      <table class="user-table">
+        <thead>
+          <tr>
+            <th>Код токена</th>
+            <th>Бонус</th>
+            <th>Для кого</th>
+            <th>Активации</th>
+            <th>Заметка</th>
+            <th>Статус</th>
+            <th>Создан</th>
+            <th>Действия</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${tokens.map(t => {
+            const reward = [
+              t.token_type === 'vip' ? '👑 VIP Безлимит' : '',
+              t.credits_amount > 0 ? `+${t.credits_amount} cr` : ''
+            ].filter(Boolean).join(' + ') || '—';
+            const target = t.target_email
+              ? `📧 ${esc(t.target_email)}`
+              : (t.target_user_id ? `👤 ID #${t.target_user_id}` : '🌐 Любой');
+            const redemptions = (t.redemptions || []).map(r => `${esc(r.user_name || r.user_email || ('#' + r.user_id))}`).join(', ');
+            const isExhausted = t.max_uses > 0 && t.uses_count >= t.max_uses;
+            const statusHtml = !t.is_active
+              ? '<span class="pill error">Отозван</span>'
+              : (isExhausted ? '<span class="pill warning">Использован</span>' : '<span class="pill success">Активен</span>');
+            return `
+              <tr>
+                <td><code style="font-weight:700;font-size:12px;padding:3px 7px;background:var(--badge);border-radius:6px;">${esc(t.code)}</code></td>
+                <td><strong>${reward}</strong></td>
+                <td><span style="font-size:11px">${target}</span></td>
+                <td>
+                  <strong>${t.uses_count} / ${t.max_uses}</strong>
+                  ${redemptions ? `<span style="font-size:10px;color:var(--muted);display:block">→ ${redemptions}</span>` : ''}
+                </td>
+                <td><span style="font-size:11px;color:var(--muted)">${esc(t.note || '—')}</span></td>
+                <td>${statusHtml}</td>
+                <td style="color:var(--muted)">${t.created_at ? fmtRelative(t.created_at) : '—'}</td>
+                <td>
+                  <div class="actions-wrap">
+                    <button type="button" data-action="copy-promo-token" data-token-code="${attr(t.code)}" title="Copy token">📋</button>
+                    ${t.is_active ? `<button type="button" data-action="revoke-promo-token" data-token-id="${t.id}" title="Deactivate token" style="color:var(--red)">✖</button>` : ''}
+                  </div>
+                </td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    `;
+  } catch (e) {
+    listEl.innerHTML = `<div class="ops-empty">Ошибка загрузки токенов: ${esc(e.message)}</div>`;
+  }
 }
 
-function toggleLogin() {
-    if(!S.authenticated) {
-        window.location.href = '/auth/google/login';
-    } else {
-        if(confirm('Log out?')) {
-          fetch('/auth/logout', { method: 'POST' }).finally(() => { window.location.href = '/'; });
-        }
+async function createPromoTokenAdmin() {
+  const typeEl = $('pt-type');
+  const creditsEl = $('pt-credits');
+  const codeEl = $('pt-code');
+  const maxUsesEl = $('pt-max-uses');
+  const emailEl = $('pt-target-email');
+  const uidEl = $('pt-target-uid');
+  const noteEl = $('pt-note');
+  const msgEl = $('pt-msg');
+  if (!typeEl || !msgEl) return;
+
+  const isVip = typeEl.value === 'vip';
+  const creditsAmount = isVip ? Number(creditsEl?.value || 0) : Math.max(1, Number(creditsEl?.value || 100));
+  const payload = {
+    code: (codeEl?.value || '').trim() || null,
+    token_type: isVip ? 'vip' : 'credits',
+    credits_amount: creditsAmount,
+    max_uses: Math.max(1, Number(maxUsesEl?.value || 1)),
+    target_email: (emailEl?.value || '').trim() || null,
+    target_user_id: uidEl?.value ? Number(uidEl.value) : null,
+    note: (noteEl?.value || '').trim() || null,
+  };
+
+  msgEl.style.color = 'var(--muted)';
+  msgEl.textContent = 'Создание токена...';
+  try {
+    const res = await fetch('/api/admin/tokens', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      msgEl.style.color = 'var(--red)';
+      msgEl.textContent = '❌ Ошибка: ' + (data.detail || ('HTTP ' + res.status));
+      return;
     }
+    const createdCode = data.token?.code || '';
+    msgEl.style.color = 'var(--green)';
+    msgEl.textContent = `✅ Токен создан: ${createdCode} (скопируйте и отправьте пользователю)`;
+    if (codeEl) codeEl.value = '';
+    if (noteEl) noteEl.value = '';
+    loadPromoTokensPanel();
+  } catch (e) {
+    msgEl.style.color = 'var(--red)';
+    msgEl.textContent = '❌ Ошибка сети: ' + e.message;
+  }
 }
-window.toggleTheme = toggleTheme;
-window.toggleLogin = toggleLogin;
+
+async function revokePromoTokenAdmin(tokenId) {
+  if (!confirm('Отозвать (деактивировать) этот токен?')) return;
+  try {
+    const res = await fetch(`/api/admin/tokens/${tokenId}`, {method: 'DELETE'});
+    if (res.ok) loadPromoTokensPanel();
+  } catch (e) {
+    alert('Ошибка: ' + e.message);
+  }
+}
+
+function copyPromoTokenAdmin(code) {
+  if (!code) return;
+  navigator.clipboard?.writeText(code);
+  const msgEl = $('pt-msg');
+  if (msgEl) {
+    msgEl.style.color = 'var(--green)';
+    msgEl.textContent = `📋 Код ${code} скопирован в буфер обмена!`;
+  }
+}
+
+function prefillTokenForUser(userId, email, name) {
+  const uidEl = $('pt-target-uid');
+  const emailEl = $('pt-target-email');
+  const noteEl = $('pt-note');
+  if (uidEl) uidEl.value = userId || '';
+  if (emailEl) emailEl.value = email || '';
+  if (noteEl) noteEl.value = name ? `Для ${name}` : '';
+  const panel = $('ops-tokens-panel');
+  if (panel) panel.scrollIntoView({behavior: 'smooth', block: 'center'});
+}
+
+window.loadPromoTokensPanel = loadPromoTokensPanel;
+window.createPromoTokenAdmin = createPromoTokenAdmin;
+window.revokePromoTokenAdmin = revokePromoTokenAdmin;
+window.copyPromoTokenAdmin = copyPromoTokenAdmin;
+window.prefillTokenForUser = prefillTokenForUser;
 
 /* Init */
 async function initApp() {
   try {
-    // Restore saved guest language if any
+    // Restore saved guest language if any, defaulting to English
     try {
       const savedLang = localStorage.getItem('pipka_guest_lang');
-      if (savedLang) switchGuestLanguage(savedLang);
-    } catch(e){}
+      switchGuestLanguage(savedLang || 'en');
+    } catch(e){
+      switchGuestLanguage('en');
+    }
 
     const me = await (await fetch('/api/me',{cache:'no-store'})).json();
     S.role = me.role || 'guest';
@@ -2622,7 +2976,12 @@ async function initApp() {
       document.body.classList.remove('guest-mode');
       document.querySelectorAll('.guest-only').forEach(el => el.style.display = 'none');
       document.querySelectorAll('.auth-only').forEach(el => el.style.display = '');
-      $('f-score').value = '70';
+      S.hasResume = !!me.has_resume;
+      S.hasTitles = !!me.has_titles;
+      S.hasCountries = !!me.has_countries;
+      S.profileComplete = !!me.profile_complete;
+      $('f-score').value = S.profileComplete ? '70' : '0';
+      updateSmartStartBanner();
       loadBillingInfo();
 
       if (me.onboarded === false) {

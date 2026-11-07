@@ -1,15 +1,18 @@
-"""Admin endpoints — user inspection and soft-delete."""
+"""Admin endpoints — user inspection, soft-delete, and promo/VIP tokens."""
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.api._helpers import _drop_role_cache, require_admin_async
 from app.database import async_session
-from app.models.user import User
+from app.models.user import PromoToken, PromoTokenRedemption, User
+from app.services.billing_service import PromoTokenError, create_promo_token
 from app.services.ops_service import record_ops_event
 
 logger = logging.getLogger(__name__)
@@ -107,5 +110,127 @@ async def admin_delete_user(request: Request, user_id: int):
         source="user_deactivate",
         message="Admin deactivated user",
         payload={"actor_user_id": actor_user_id, "target_user_id": user_id},
+    )
+    return {"ok": True}
+
+
+class CreatePromoTokenRequest(BaseModel):
+    code: str | None = None
+    token_type: str = "credits"  # "credits" or "vip"
+    credits_amount: int = 0
+    max_uses: int = 1
+    target_email: str | None = None
+    target_user_id: int | None = None
+    note: str | None = None
+
+
+def _serialize_promo_token(token: PromoToken, redemptions: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    return {
+        "id": token.id,
+        "code": token.code,
+        "token_type": token.token_type,
+        "grant_vip": token.token_type == "vip",
+        "credits_amount": token.credits_amount,
+        "max_uses": token.max_uses,
+        "uses_count": token.uses_count,
+        "target_email": token.target_email,
+        "target_user_id": token.target_user_id,
+        "note": token.note,
+        "is_active": token.is_active,
+        "expires_at": token.expires_at.isoformat() if token.expires_at else None,
+        "created_at": token.created_at.isoformat() if token.created_at else None,
+        "redemptions": redemptions or [],
+    }
+
+
+@router.get("/api/admin/tokens")
+async def admin_list_tokens(request: Request):
+    """Admin only: list promo / VIP tokens."""
+    await require_admin_async(request)
+    async with async_session() as session:
+        result = await session.execute(
+            select(PromoToken)
+            .options(selectinload(PromoToken.redemptions).selectinload(PromoTokenRedemption.user))
+            .order_by(PromoToken.created_at.desc(), PromoToken.id.desc())
+            .limit(100)
+        )
+        tokens = result.scalars().all()
+        items = []
+        for t in tokens:
+            reds = [
+                {
+                    "user_id": r.user_id,
+                    "user_name": r.user.name if r.user else None,
+                    "user_email": r.user.email if r.user else None,
+                    "redeemed_at": r.redeemed_at.isoformat() if r.redeemed_at else None,
+                }
+                for r in (t.redemptions or [])
+            ]
+            items.append(_serialize_promo_token(t, reds))
+        return {"tokens": items}
+
+
+@router.post("/api/admin/tokens")
+async def admin_create_token(request: Request, req: CreatePromoTokenRequest):
+    """Admin only: create a promo or VIP token for selected or specific users."""
+    await require_admin_async(request)
+    actor_user_id = request.session.get("user_id")
+    async with async_session() as session:
+        try:
+            token = await create_promo_token(
+                session,
+                code=req.code,
+                token_type=req.token_type,
+                credits_amount=req.credits_amount,
+                max_uses=req.max_uses,
+                target_email=req.target_email,
+                target_user_id=req.target_user_id,
+                note=req.note,
+                created_by_user_id=actor_user_id,
+            )
+        except PromoTokenError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+
+        data = _serialize_promo_token(token)
+
+    await record_ops_event(
+        "admin_action",
+        "success",
+        source="promo_token_create",
+        message=f"Admin created token {data['code']} ({data['token_type']})",
+        payload={
+            "actor_user_id": actor_user_id,
+            "token_id": data["id"],
+            "code": data["code"],
+            "token_type": data["token_type"],
+            "credits_amount": data["credits_amount"],
+            "max_uses": data["max_uses"],
+            "target_email": data["target_email"],
+            "target_user_id": data["target_user_id"],
+        },
+    )
+    return {"ok": True, "token": data}
+
+
+@router.delete("/api/admin/tokens/{token_id}")
+async def admin_deactivate_token(request: Request, token_id: int):
+    """Admin only: deactivate a promo token."""
+    await require_admin_async(request)
+    actor_user_id = request.session.get("user_id")
+    async with async_session() as session:
+        result = await session.execute(select(PromoToken).where(PromoToken.id == token_id))
+        token = result.scalar_one_or_none()
+        if not token:
+            raise HTTPException(status_code=404, detail="Token not found")
+        token.is_active = False
+        code = token.code
+        await session.commit()
+
+    await record_ops_event(
+        "admin_action",
+        "success",
+        source="promo_token_revoke",
+        message=f"Admin deactivated token {code}",
+        payload={"actor_user_id": actor_user_id, "token_id": token_id, "code": code},
     )
     return {"ok": True}

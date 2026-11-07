@@ -49,8 +49,24 @@ document.addEventListener('click', event => {
   else if (action === 'close-feedback') (window.closeFeedbackModal || (typeof closeFeedbackModal !== 'undefined' ? closeFeedbackModal : null))?.();
   else if (action === 'submit-feedback') (window.submitFeedback || (typeof submitFeedback !== 'undefined' ? submitFeedback : null))?.();
   else if (action === 'complete-onboarding') (window.completeOnboarding || (typeof completeOnboarding !== 'undefined' ? completeOnboarding : null))?.();
+  else if (action === 'open-smart-setup') (window.switchTab || (typeof switchTab !== 'undefined' ? switchTab : null))?.('settings');
+  else if (action === 'refresh-jobs-now') {
+    (window.loadStats || (typeof loadStats !== 'undefined' ? loadStats : null))?.();
+    (window.loadJobs || (typeof loadJobs !== 'undefined' ? loadJobs : null))?.();
+  }
   else if (action === 'start-checkout') (window.startCheckout || (typeof startCheckout !== 'undefined' ? startCheckout : null))?.(target.dataset.tier);
   else if (action === 'test-fulfill') (window.testFulfill || (typeof testFulfill !== 'undefined' ? testFulfill : null))?.(target.dataset.txId);
+  else if (action === 'redeem-token') (window.redeemPromoToken || (typeof redeemPromoToken !== 'undefined' ? redeemPromoToken : null))?.();
+  else if (action === 'create-promo-token') (window.createPromoTokenAdmin || (typeof createPromoTokenAdmin !== 'undefined' ? createPromoTokenAdmin : null))?.();
+  else if (action === 'copy-promo-token') (window.copyPromoTokenAdmin || (typeof copyPromoTokenAdmin !== 'undefined' ? copyPromoTokenAdmin : null))?.(target.dataset.tokenCode);
+  else if (action === 'revoke-promo-token') {
+    const tokenId = Number(target.dataset.tokenId);
+    if (Number.isSafeInteger(tokenId) && tokenId > 0 && window.revokePromoTokenAdmin) window.revokePromoTokenAdmin(tokenId);
+  }
+  else if (action === 'prefill-token-user') {
+    const userId = Number(target.dataset.userId);
+    if (window.prefillTokenForUser) window.prefillTokenForUser(userId, target.dataset.userEmail || '', target.dataset.userName || '');
+  }
   else if (action === 'view-admin-user') {
     const userId = Number(target.dataset.userId);
     if (Number.isSafeInteger(userId) && userId > 0 && window.viewAdminUserProfile) window.viewAdminUserProfile(userId);
@@ -65,7 +81,13 @@ document.addEventListener('change', event => {
   if (event.target.matches('[data-change-action="country-toggle"]')) onCountryToggle();
   else if (event.target.id === 'guest-lang-dropdown' || event.target.matches('[data-change-action="switch-guest-lang"]')) {
     if (typeof window.switchGuestLanguage === 'function') {
-      window.switchGuestLanguage(event.target.value);
+      window.switchGuestLanguage(event.target.value, true);
+    }
+  }
+  else if (event.target.id === 'pt-type') {
+    const creditsInput = document.getElementById('pt-credits');
+    if (creditsInput) {
+      creditsInput.value = event.target.value === 'vip' ? '0' : '100';
     }
   }
 });

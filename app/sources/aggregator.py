@@ -396,7 +396,7 @@ class JobAggregator:
         rejected_old = 0
         rejected_location = 0
         for job in unique:
-            if _is_negative(job):
+            if _is_negative(job, params.queries):
                 rejected_negative += 1
                 continue
             job.posted_at = _normalise_posted_at(job.posted_at)
@@ -811,13 +811,14 @@ def _is_wrong_location(job: RawJob, extra_countries: frozenset[str] = frozenset(
     return False
 
 
-def _is_negative(job: RawJob) -> bool:
+def _is_negative(job: RawJob, queries: list[str] | tuple[str, ...] = ()) -> bool:
     title_lower = job.title.lower()
     desc_lower = (job.description or "").lower()
     text = f"{title_lower} {desc_lower}"
-    if INTERN_TITLE_PATTERN.search(title_lower):
+    queries_text_lower = " ".join(str(q).lower() for q in (queries or ()) if q)
+    if INTERN_TITLE_PATTERN.search(title_lower) and not INTERN_TITLE_PATTERN.search(queries_text_lower):
         return True
-    if any(kw in title_lower for kw in NEGATIVE_KEYWORDS):
+    if any(kw in title_lower and kw not in queries_text_lower for kw in NEGATIVE_KEYWORDS):
         return True
     if any(phrase in text for phrase in EXCLUSION_PHRASES):
         return True

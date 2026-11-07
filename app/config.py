@@ -36,8 +36,8 @@ class Settings(BaseSettings):
     # time. Keep attempts bounded so a degraded fallback cannot stall a pass.
     nvidia_scoring_batch_size: int = 1
     nvidia_scoring_timeout_seconds: float = 60.0
-    nvidia_scoring_max_attempts: int = 1
-    nvidia_scoring_max_tokens: int = 768
+    nvidia_scoring_max_attempts: int = 2
+    nvidia_scoring_max_tokens: int = 2048
     nvidia_scoring_reasoning_effort: str = "low"
     nvidia_max_per_run: int = 300        # hard cap per scheduler tick
     nvidia_country: str = "de"           # ISO country filter for idle rescore

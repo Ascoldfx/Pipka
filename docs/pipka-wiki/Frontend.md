@@ -60,9 +60,9 @@ window.fetch = (input, init = {}) => {
 
 В HTML и динамических шаблонах нет `onclick`/`onchange`. Контролы используют `data-action`/`data-change-action`, а `events.js` обрабатывает их через `document` delegation. FastAPI при выдаче `/` и `/infographic` добавляет случайный CSP nonce только известным inline `<script>` блокам. Политика содержит `script-src-attr 'none'`; произвольный inline JavaScript запрещён. `style-src 'unsafe-inline'` пока нужен из-за inline CSS/`style=`.
 
-## i18n — 4 языка
+## i18n — по умолчанию EN
 
-`TRANSLATIONS` в `dashboard.html:410` — четыре словаря (EN / RU / DE / ES). Активный язык в localStorage (`pipka_lang`), по умолчанию RU.
+`TRANSLATIONS` в `dashboard.html` — четыре словаря дашборда (EN / RU / DE / ES) и шесть словарей гостевого лендинга `GUEST_I18N` (EN / RU / DE / FR / ES / UA). Активный язык хранится в `localStorage['pipka_lang']` (и `pipka_guest_lang` для лендинга). **Для нового пользователя дефолтный язык везде — английский (`en`)** (`_detectLang()` возвращает `'en'`, если пользователь ещё явно не выбирал язык; в модели `User.language` также default `'en'`).
 
 ```js
 const TRANSLATIONS = {
@@ -96,9 +96,9 @@ function setLang(lang) {
 
 ## Dark mode
 
-Кнопка 🌙/☀️ в header'е. Переключает класс `dark` на `<html>`, сохраняется в `localStorage["pipka_theme"]`. Автодетект системной темы через `prefers-color-scheme` при первом заходе.
+Кнопка 🌙/☀️ в header'е (`applyTheme` / `toggleTheme`). Синхронно выставляет `data-theme="dark"` на `<html>` и `<body>` + класс `dark-mode` на `<body>`, сохраняется в `localStorage["pipka_theme"]`.
 
-CSS-переменные в `:root` и `:root.dark` — все цвета через `var(--bg)`, `var(--text)`, `var(--accent)` и т.д.
+CSS-переменные светлой темы объявляются только на `:root` (не на `body`, чтобы `body` не перекрывал переменные `:root[data-theme="dark"]` для дочерних элементов). Все карточки в Billing, модалки и бейджи используют `var(--bg)`, `var(--hover)`, `var(--badge)`, `var(--border)`.
 
 ## Multi-select country dropdown
 

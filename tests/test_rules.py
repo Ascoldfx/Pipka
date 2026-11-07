@@ -488,3 +488,84 @@ def test_director_level_outside_function_goes_to_second_queue(title):
 ])
 def test_operations_adjacent_leadership_stays_in_priority_queue(title):
     assert pre_filter(Job(title=title, description=_GENERIC_DESC), _PROFILE) == (True, "medium")
+
+
+@pytest.mark.parametrize(
+    "target_titles, matching_job_title, rejected_job_title",
+    [
+        (
+            ["Senior Software Engineer", "Backend Developer"],
+            "Senior Software Engineer - Python & Go (m/w/d)",
+            "Director of Global Supply Chain",
+        ),
+        (
+            ["Product Manager", "Head of Product"],
+            "Senior Product Manager - Fintech Platform",
+            "Junior Product Intern",
+        ),
+        (
+            ["Marketing Director", "Head of Growth Marketing"],
+            "Marketing Director EMEA (m/w/d)",
+            "Head of Procurement",
+        ),
+        (
+            ["Finance Director", "Financial Controller"],
+            "Senior Financial Controller DACH",
+            "Junior Software Developer",
+        ),
+        (
+            ["Data Scientist", "Machine Learning Engineer"],
+            "Lead Data Scientist - AI Platform",
+            "Warehouse Coordinator",
+        ),
+        (
+            ["HR Director", "Head of People"],
+            "HR Director Europe (m/w/d)",
+            "Logistics Specialist",
+        ),
+    ],
+)
+def test_multi_profession_users_match_their_own_domain_and_reject_others(
+    target_titles, matching_job_title, rejected_job_title
+):
+    profile = UserProfile(target_titles=target_titles, preferred_countries=["de"])
+    matching_job = Job(
+        title=matching_job_title,
+        country="de",
+        description="International English-speaking team in Berlin.",
+    )
+    rejected_job = Job(
+        title=rejected_job_title,
+        country="de",
+        description="International English-speaking team in Berlin.",
+    )
+
+    assert pre_filter(matching_job, profile) == (True, "high")
+    assert pre_filter(rejected_job, profile) == (False, "low")
+
+
+# The owner's real targets mix Supply Chain roles with generic ones
+# ("Growth manager", "interim director"). Custom-profession matching must not
+# reopen the priority queue to other functions (audit 07.11.2026).
+_OWNER_PROFILE = UserProfile(target_titles=[
+    "Director Supply Chain", "Head of Procurement", "interim  director",
+    "crisis director", "Growth director", "Growth manager",
+])
+
+
+@pytest.mark.parametrize("title", [
+    "Growth Engineer (Fullstack, Frontend-Focused)",
+    "Senior Data Scientist, Growth",
+    "Growth Marketing Manager (m/w/d)",
+    "Interim Director Finance",
+])
+def test_supply_chain_profile_keeps_strict_rules_for_generic_targets(title):
+    job = Job(title=title, description="Operations and supply chain context.")
+    passed, bucket = pre_filter(job, _OWNER_PROFILE)
+    assert not (passed and bucket in ("high", "medium"))
+
+
+def test_other_profession_still_matches_its_own_roles():
+    profile = UserProfile(target_titles=["Product Manager"])
+    job = Job(title="Senior Product Manager - Fintech", description="Own the roadmap.")
+    assert pre_filter(job, profile) == (True, "high")

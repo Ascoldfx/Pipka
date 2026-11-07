@@ -106,8 +106,9 @@ excluded_keywords, excluded_companies, english_only (0/1), target_companies
 
 | Метод | Путь | Описание |
 |-------|------|----------|
-| GET | `/api/billing/balance` | Текущий баланс, планы и история платежей текущего пользователя. |
+| GET | `/api/billing/balance` | Текущий баланс, `subscription_tier`, `unlimited_credits`, планы и история платежей текущего пользователя. |
 | POST | `/api/billing/checkout` | Создать Cryptomus invoice для `starter` или `pro`; возвращает 503, если live billing не настроен. |
+| POST | `/api/billing/redeem` | Активировать текстовый промо-токен (`{code}`) для начисления кредитов или статуса `vip`. |
 | POST | `/api/webhooks/crypto` | Cryptomus callback. Доступен только с настроенным ключом и корректной подписью. |
 
 `POST /api/billing/test-fulfill/{tx_id}` существует только при
@@ -144,6 +145,9 @@ excluded_keywords, excluded_companies, english_only (0/1), target_companies
 |-------|------|---------|
 | GET | `/api/admin/user/{user_id}/profile` | Метаданные профиля + preview резюме до 1500 символов; полный `resume_text` не возвращается |
 | DELETE | `/api/admin/user/{user_id}` | Soft-delete (`is_active=False`); нельзя деактивировать себя или другого admin |
+| GET | `/api/admin/tokens` | Список промо/VIP-токенов и их активаций (`redemptions`) |
+| POST | `/api/admin/tokens` | Создать промо-токен (`token_type="credits"\|"vip"`, `credits_amount`, `max_uses`, `target_email`, `target_user_id`, `note`) |
+| DELETE | `/api/admin/tokens/{token_id}` | Деактивировать (`is_active=False`) промо-токен |
 
 Все требуют `require_admin_async` ([[Auth]]). Успешные просмотры/деактивации и запрещённые admin attempts пишутся в `ops_events` как `admin_action`.
 
