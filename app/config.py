@@ -18,8 +18,22 @@ class Settings(BaseSettings):
     gemini_analysis_model: str = "gemini-3.6-flash"
     gemini_scoring_max_output_tokens: int = 12000
     gemini_analysis_max_output_tokens: int = 4096
-    gemini_batch_delay: float = 4.0
+    # Free tier allows 5 requests per minute per model; 13 s keeps a single
+    # busy model under that.
+    gemini_batch_delay: float = 13.0
     gemini_daily_request_limit: int = 20
+    # Scoring pool, "model:requests_per_day" in order of preference. Each model
+    # has its own free-tier quota, so the pool multiplies the daily budget; a
+    # model that is overloaded (503) or out of quota (429) is skipped for the
+    # next one. Empty = single model (gemini_scoring_model, gemini_daily_request_limit).
+    # Calibration check 07.11.2026 on 8 jobs scored by 3.6 (85…12): 3.8 Flash
+    # and 3.5 Flash Lite keep the ranking but score 7-24 points lower at the
+    # top; 2.5 Flash was erratic (58 -> 89, 82 -> 40) and 2.5 Flash Lite
+    # compressed the scale to <=70, so the 2.5 family is excluded. 3.6 stays
+    # first because all historical scores are calibrated on it.
+    gemini_scoring_models: str = (
+        "gemini-3.6-flash:20,gemini-3.8-flash:20,gemini-3-flash-preview:20,gemini-3.5-flash-lite:50"
+    )
     gemini_detailed_analysis_enabled: bool = False
 
     # NVIDIA Build is the automatic fallback when Gemini is unavailable. The

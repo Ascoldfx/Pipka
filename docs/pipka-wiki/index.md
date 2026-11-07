@@ -60,6 +60,7 @@
 
 ## Changelog
 
+- [[Changelog 2026-11]] — меньше вакансий (рынок, не сбой), аудит правок 23.10, пул моделей Gemini
 - [[Changelog 2026-10]] — Южная Корея как whitelist-рынок: реестр работодателей, Greenhouse-источник, языковой фильтр
 - [[Changelog 2026-09]] — NVIDIA streaming fallback, модель scoring, Ops security-probe filtering и состояние production
 - [[Changelog 2026-08]] — security audit, фильтры, AI-cache, географический dedup, backup restore-test

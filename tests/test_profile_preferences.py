@@ -60,10 +60,22 @@ def test_scoring_rules_version_invalidates_profile_hash(monkeypatch):
 def test_score_cache_tracks_the_configured_primary_model(monkeypatch):
     monkeypatch.setattr(profile_hash_module.settings, "gemini_api_key", "test-key")
     monkeypatch.setattr(profile_hash_module.settings, "gemini_scoring_model", "gemini-new")
+    monkeypatch.setattr(profile_hash_module.settings, "gemini_scoring_models", "")
     monkeypatch.setattr(profile_hash_module.settings, "nvidia_api_key", "fallback-key")
 
     assert valid_score_model_versions() == (
         "prefilter",
+        "gemini:gemini-new",
+        "nvidia:poolside/laguna-xs-2.1",
+    )
+
+    # A pool makes every pool model authoritative (no re-scoring loop when a
+    # batch was answered by the fallback model).
+    monkeypatch.setattr(profile_hash_module.settings, "gemini_scoring_models", "g-a:20,g-b:5")
+    assert valid_score_model_versions() == (
+        "prefilter",
+        "gemini:g-a",
+        "gemini:g-b",
         "gemini:gemini-new",
         "nvidia:poolside/laguna-xs-2.1",
     )

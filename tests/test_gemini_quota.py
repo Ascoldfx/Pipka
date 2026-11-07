@@ -37,31 +37,73 @@ async def test_daily_gemini_budget_is_persistent_across_calls(monkeypatch):
     await engine.dispose()
 
 
+@pytest.fixture
+def pool(monkeypatch):
+    """Two-model pool with clean parking/breaker state and no real I/O."""
+    monkeypatch.setattr(settings, "gemini_scoring_models", "model-a:20,model-b:20")
+    monkeypatch.setattr(gemini_matcher, "_model_parked_until", {})
+    monkeypatch.setattr(gemini_matcher, "_gemini_disabled_until", None)
+    monkeypatch.setattr(gemini_matcher, "_pace", AsyncMock())
+    monkeypatch.setattr(gemini_matcher, "record_ops_event", AsyncMock())
+    claimed: list[str] = []
+
+    async def claim(model, limit):
+        claimed.append(model)
+        return True
+
+    monkeypatch.setattr(gemini_matcher, "_claim_daily_request_slot", claim)
+    return claimed
+
+
+def _answer(score):
+    class Response:
+        parsed = [{"job_index": 0, "score": score, "verdict": "ok"}]
+    return Response()
+
+
 @pytest.mark.asyncio
-async def test_quota_error_is_not_retried_and_opens_breaker(monkeypatch):
+async def test_overloaded_model_falls_through_to_next_without_retry(monkeypatch, pool):
+    class ServerError(Exception):
+        status_code = 503
+
+    async def generate(prompt, *, model, **_kwargs):
+        if model == "model-a":
+            raise ServerError("high demand")
+        return _answer(81)
+
+    monkeypatch.setattr(gemini_matcher, "generate_gemini_content", generate)
+    job = Job(id=1, title="Head of Procurement")
+
+    output, model = await gemini_matcher._call_gemini_raw([job], "profile")
+
+    assert [(j.id, score) for j, score, _ in output] == [(1, 81)]
+    assert model == "model-b"
+    # One quota slot per model: the overloaded model was not retried.
+    assert pool == ["model-a", "model-b"]
+    assert not gemini_matcher._model_ready("model-a")
+    assert gemini_matcher.is_gemini_available()
+
+
+@pytest.mark.asyncio
+async def test_daily_quota_parks_model_until_reset_and_breaker_waits_for_earliest(monkeypatch, pool):
     class ResourceExhausted(Exception):
         status_code = 429
 
-    calls = 0
+    async def generate(prompt, *, model, **_kwargs):
+        if model == "model-a":
+            raise ResourceExhausted("Quota exceeded for metric: requests per day")
+        raise ResourceExhausted("Quota exceeded: requests per minute")
 
-    async def exhausted(*_args, **_kwargs):
-        nonlocal calls
-        calls += 1
-        raise ResourceExhausted("daily quota")
+    monkeypatch.setattr(gemini_matcher, "generate_gemini_content", generate)
 
-    record = AsyncMock()
-    exhaust = AsyncMock()
-    monkeypatch.setattr(gemini_matcher, "generate_gemini_content", exhausted)
-    monkeypatch.setattr(gemini_matcher, "_claim_daily_request_slot", AsyncMock(return_value=True))
-    monkeypatch.setattr(gemini_matcher, "record_ops_event", record)
-    monkeypatch.setattr(gemini_matcher, "_record_exhaust", exhaust)
+    output, model = await gemini_matcher._call_gemini_raw([Job(id=1, title="x")], "profile")
 
-    result = await gemini_matcher._call_gemini_raw([], "profile")
-
-    assert result == []
-    assert calls == 1
-    record.assert_awaited_once()
-    exhaust.assert_awaited_once_with("ResourceExhausted", immediate=True)
+    assert (output, model) == ([], None)
+    parked = gemini_matcher._model_parked_until
+    assert parked["model-a"] == gemini_matcher._next_reset_time()
+    assert parked["model-b"] < parked["model-a"]  # per-minute pause only
+    # All parked: the breaker opens only until the earliest model returns.
+    assert gemini_matcher._gemini_disabled_until == parked["model-b"]
 
 
 @pytest.mark.asyncio

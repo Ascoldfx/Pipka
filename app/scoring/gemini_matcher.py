@@ -15,20 +15,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import random
 import time
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from tenacity import (
-    AsyncRetrying,
-    RetryError,
-    retry_if_exception,
-    stop_after_attempt,
-    wait_exponential,
-)
 
 from app.config import settings
 from app.database import async_session
@@ -37,7 +29,12 @@ from app.models.ops_event import OpsEvent
 from app.models.user import User
 from app.scoring.gemini_client import generate_gemini_content
 from app.scoring.matcher import SCORING_PROMPT, build_profile_text, validated_job_index
-from app.scoring.profile_hash import MODEL_GEMINI, compute_profile_hash
+from app.scoring.profile_hash import (
+    MODEL_GEMINI,
+    compute_profile_hash,
+    gemini_model_version,
+    gemini_scoring_pool,
+)
 from app.scoring.rules import pre_filter
 from app.services.ops_service import record_ops_event
 
@@ -57,8 +54,12 @@ _last_call_monotonic: float = 0.0
 # an uncontrolled second queue of retries.
 _breaker_lock = asyncio.Lock()
 _gemini_disabled_until: datetime | None = None  # UTC, naive
-_consecutive_exhausts: int = 0
-_BREAKER_TRIP_THRESHOLD = 3  # exhausted batches in a row
+# Per-model parking: an overloaded (503) model rests briefly, a model out of
+# daily quota rests until the reset. The global breaker opens only when every
+# pool model is parked, and only until the earliest one returns.
+_model_parked_until: dict[str, datetime] = {}
+_OVERLOAD_PAUSE = timedelta(minutes=20)
+_PER_MINUTE_PAUSE = timedelta(seconds=70)
 
 _SCORING_RESPONSE_SCHEMA = {
     "type": "array",
@@ -114,7 +115,7 @@ def is_gemini_available() -> bool:
     return False
 
 
-async def _claim_daily_request_slot() -> bool:
+async def _claim_daily_request_slot(model: str | None = None, limit: int | None = None) -> bool:
     """Persistently reserve one Gemini request from today's configured budget.
 
     ``OpsEvent`` provides durable accounting across restarts. Calls are already
@@ -122,7 +123,9 @@ async def _claim_daily_request_slot() -> bool:
     also single-flight inside this process. An attempted call is counted even
     when Gemini fails, which avoids repeating a quota-consuming request.
     """
-    if settings.gemini_daily_request_limit <= 0:
+    model = model or settings.gemini_scoring_model
+    limit = settings.gemini_daily_request_limit if limit is None else limit
+    if limit <= 0:
         return False
 
     last_reset = _last_reset_time()
@@ -131,18 +134,18 @@ async def _claim_daily_request_slot() -> bool:
             await session.execute(
                 select(func.count(OpsEvent.id)).where(
                     OpsEvent.event_type == "gemini_request",
-                    OpsEvent.source == settings.gemini_scoring_model,
+                    OpsEvent.source == model,
                     OpsEvent.created_at >= last_reset,
                 )
             )
         ).scalar_one()
-        if used >= settings.gemini_daily_request_limit:
+        if used >= limit:
             return False
         session.add(
             OpsEvent(
                 event_type="gemini_request",
                 status="attempt",
-                source=settings.gemini_scoring_model,
+                source=model,
                 message="batch scoring",
             )
         )
@@ -150,33 +153,36 @@ async def _claim_daily_request_slot() -> bool:
     return True
 
 
-async def _record_success() -> None:
-    """Reset the consecutive-exhausts counter on a successful Gemini response."""
-    global _consecutive_exhausts
-    if _consecutive_exhausts:
-        _consecutive_exhausts = 0
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-async def _record_exhaust(reason: str, *, immediate: bool = False) -> None:
-    """Bump the breaker counter; trip if threshold reached."""
-    global _consecutive_exhausts, _gemini_disabled_until
+def _model_ready(model: str) -> bool:
+    until = _model_parked_until.get(model)
+    return until is None or _utcnow() >= until
+
+
+def _park_model(model: str, until: datetime, reason: str) -> None:
+    _model_parked_until[model] = until
+    logger.warning("Gemini model %s parked until %s UTC (%s)", model, until.isoformat(), reason)
+
+
+async def _open_breaker_if_all_parked(reason: str) -> None:
+    """Stop Gemini calls until the earliest parked model becomes usable."""
+    global _gemini_disabled_until
+    pool = [model for model, _ in gemini_scoring_pool()]
+    if any(_model_ready(model) for model in pool):
+        return
+    until = min(_model_parked_until[model] for model in pool)
     async with _breaker_lock:
-        _consecutive_exhausts = _BREAKER_TRIP_THRESHOLD if immediate else _consecutive_exhausts + 1
-        logger.warning(
-            "Gemini exhausted #%d/%d (reason=%s)",
-            _consecutive_exhausts, _BREAKER_TRIP_THRESHOLD, reason,
-        )
-        if _consecutive_exhausts >= _BREAKER_TRIP_THRESHOLD and _gemini_disabled_until is None:
-            _gemini_disabled_until = _next_reset_time()
-            await record_ops_event(
-                "gemini_breaker_open",
-                "warning",
-                source="gemini",
-                message=f"disabled_until={_gemini_disabled_until.isoformat()}Z reason={reason}",
-            )
-            logger.warning(
-                "Gemini circuit breaker OPEN until %s UTC", _gemini_disabled_until.isoformat()
-            )
+        _gemini_disabled_until = until
+    await record_ops_event(
+        "gemini_breaker_open",
+        "warning",
+        source="gemini",
+        message=f"disabled_until={until.isoformat()}Z reason={reason}",
+    )
+    logger.warning("Gemini circuit breaker OPEN until %s UTC (all models parked)", until.isoformat())
 
 
 async def _pace() -> None:
@@ -239,69 +245,72 @@ def _build_jobs_text(jobs: list[Job]) -> str:
     return jobs_text
 
 
-async def _generate_with_retry(prompt: str, batch_size: int):
-    """Call Gemini with pacing, single-flight serialisation, and tenacity retry
-    on transient 5xx/timeouts. Quota exhaustion is never retried.
+async def _generate_with_fallback(prompt: str, batch_size: int):
+    """Return ``(response, model)`` from the first usable pool model, or None.
 
-    NOTE: ``reraise=False`` is intentional. With ``reraise=True``, tenacity
-    re-raises the original ``ResourceExhausted`` after the last attempt —
-    which would slip past the ``except RetryError`` handler in
-    ``_call_gemini_raw`` and never trigger the circuit breaker. Production
-    confirmed this: 82 ``gemini_429`` retries with zero ``gemini_exhausted``
-    events in a 2-hour window. Letting tenacity wrap into ``RetryError``
-    routes exhaustion through the proper handler.
+    One request per model and batch: a 503 "high demand" is answered by the
+    next model instead of retrying the same one, which used to burn up to five
+    daily-quota slots per batch (07.11.2026: ~2 useful batches out of 20).
     """
-    attempt_counter = {"n": 0}
-
-    async for attempt in AsyncRetrying(
-        stop=stop_after_attempt(5),
-        wait=wait_exponential(multiplier=5, min=5, max=80),
-        retry=retry_if_exception(_is_retryable),
-        reraise=False,
-    ):
-        with attempt:
-            attempt_counter["n"] += 1
-            async with _gemini_semaphore:
-                if not await _claim_daily_request_slot():
-                    await _record_exhaust("daily_request_budget", immediate=True)
-                    return None
-                await _pace()
-                try:
-                    return await generate_gemini_content(
-                        prompt,
-                        model=settings.gemini_scoring_model,
-                        max_output_tokens=settings.gemini_scoring_max_output_tokens,
-                        response_json_schema=_SCORING_RESPONSE_SCHEMA,
+    for model, limit in gemini_scoring_pool():
+        if not _model_ready(model):
+            continue
+        async with _gemini_semaphore:
+            if not await _claim_daily_request_slot(model, limit):
+                _park_model(model, _next_reset_time(), "daily_request_budget")
+                continue
+            await _pace()
+            try:
+                response = await generate_gemini_content(
+                    prompt,
+                    model=model,
+                    max_output_tokens=settings.gemini_scoring_max_output_tokens,
+                    response_json_schema=_SCORING_RESPONSE_SCHEMA,
+                )
+                return response, model
+            except Exception as exc:
+                if _error_status(exc) == 429 or type(exc).__name__ == "ResourceExhausted":
+                    per_minute = "minute" in str(exc).lower()
+                    _park_model(
+                        model,
+                        _utcnow() + _PER_MINUTE_PAUSE if per_minute else _next_reset_time(),
+                        "rate_per_minute" if per_minute else "quota",
                     )
-                except Exception as exc:
-                    if _is_retryable(exc):
-                        # Additive jitter so parallel users don't collide
-                        jitter = random.uniform(0, 2.0)
-                        await asyncio.sleep(jitter)
-                        logger.warning(
-                            "Gemini transient error (attempt %d, batch=%d): %s",
-                            attempt_counter["n"], batch_size, type(exc).__name__,
-                        )
-                    raise
+                    await record_ops_event(
+                        "gemini_429", "error", source=model,
+                        message=f"batch={batch_size} {'per_minute' if per_minute else 'quota_exhausted'}",
+                    )
+                    continue
+                if _is_retryable(exc):
+                    _park_model(model, _utcnow() + _OVERLOAD_PAUSE, type(exc).__name__)
+                    continue
+                raise
+    await record_ops_event(
+        "gemini_exhausted", "error", source="gemini",
+        message=f"batch={batch_size} no usable model",
+    )
+    await _open_breaker_if_all_parked("all_models_unavailable")
+    return None
 
 
 async def _call_gemini_raw(
     jobs: list[Job],
     profile_text: str,
-) -> list[tuple[Job, int, str]]:
-    """Call Gemini, return list of (job, score, verdict). No DB interaction."""
+) -> tuple[list[tuple[Job, int, str]], str | None]:
+    """Call Gemini, return ([(job, score, verdict)], model used). No DB interaction."""
     if not is_gemini_available():
-        return []
+        return [], None
 
     prompt = SCORING_PROMPT.format(
         profile_text=profile_text,
         jobs_text=_build_jobs_text(jobs),
     )
+    model = None
     try:
-        response = await _generate_with_retry(prompt, len(jobs))
-        if response is None:
-            return []
-        await _record_success()
+        generated = await _generate_with_fallback(prompt, len(jobs))
+        if generated is None:
+            return [], None
+        response, model = generated
         results = getattr(response, "parsed", None)
         if not isinstance(results, list):
             text = (response.text or "").strip()
@@ -320,35 +329,9 @@ async def _call_gemini_raw(
             results = json.loads(text)
         if not isinstance(results, list):
             raise ValueError("Gemini scoring response is not a JSON array")
-    except RetryError as exc:
-        final_exc = exc.last_attempt.exception()
-        final_name = type(final_exc).__name__
-        logger.error(
-            "Gemini retries exhausted (batch_size=%d): %s", len(jobs), final_exc
-        )
-        await record_ops_event(
-            "gemini_exhausted",
-            "error",
-            source="gemini",
-            message=f"batch={len(jobs)} final={final_name}",
-        )
-        await _record_exhaust(final_name)
-        return []
     except Exception as exc:
-        logger.error("Gemini API call failed (batch_size=%d): %s", len(jobs), exc)
-        # Safety net: any retryable error that escapes tenacity (e.g. due to
-        # a future ``reraise=True`` regression) still feeds the breaker so we
-        # don't sit in a tight 429 loop forever. The dedicated
-        # ``except RetryError`` above is the primary path.
-        if _error_status(exc) == 429 or type(exc).__name__ == "ResourceExhausted":
-            await record_ops_event(
-                "gemini_429", "error", source="gemini",
-                message=f"batch={len(jobs)} quota_exhausted",
-            )
-            await _record_exhaust(type(exc).__name__, immediate=True)
-        elif _is_retryable(exc):
-            await _record_exhaust(type(exc).__name__)
-        return []
+        logger.error("Gemini scoring failed (model=%s, batch_size=%d): %s", model, len(jobs), exc)
+        return [], None
 
     output: list[tuple[Job, int, str]] = []
     for item in results:
@@ -360,7 +343,7 @@ async def _call_gemini_raw(
             min(100, max(0, int(item.get("score", 0)))),
             item.get("verdict", ""),
         ))
-    return output
+    return output, model
 
 
 # ---------------------------------------------------------------------------
@@ -386,7 +369,6 @@ async def score_jobs_gemini(
 
     profile_text = build_profile_text(profile)
     profile_hash = compute_profile_hash(profile)
-    model_version = MODEL_GEMINI()
     new_scores: list[JobScore] = []
 
     for i in range(0, len(jobs), settings.max_jobs_per_scoring_batch):
@@ -397,9 +379,10 @@ async def score_jobs_gemini(
             await asyncio.sleep(settings.gemini_batch_delay)
 
         batch = jobs[i : i + settings.max_jobs_per_scoring_batch]
-        batch_results = await _call_gemini_raw(batch, profile_text)
+        batch_results, model = await _call_gemini_raw(batch, profile_text)
         if not batch_results:
             continue
+        model_version = gemini_model_version(model)
 
         # Insert new scores; on conflict overwrite stale provenance, including
         # legacy rows whose profile_hash is NULL.
@@ -547,7 +530,9 @@ async def recheck_zero_scores(
             await asyncio.sleep(settings.gemini_batch_delay)
 
         batch = jobs_list[i : i + settings.max_jobs_per_scoring_batch]
-        raw = await _call_gemini_raw(batch, profile_text)
+        raw, model = await _call_gemini_raw(batch, profile_text)
+        if raw:
+            model_version = gemini_model_version(model)
 
         for job, score, verdict in raw:
             existing = score_map.get(job.id)

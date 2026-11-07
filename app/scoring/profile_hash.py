@@ -28,7 +28,22 @@ SCORING_RULES_VERSION = "2026-08-01.1"
 
 # Backend identifiers — pulled from settings so an env-only model bump
 # automatically invalidates downstream caches without code changes.
-MODEL_GEMINI = lambda: f"gemini:{settings.gemini_scoring_model}"   # noqa: E731
+def gemini_scoring_pool() -> list[tuple[str, int]]:
+    """Gemini scoring models with their daily request budgets, preferred first."""
+    pool: list[tuple[str, int]] = []
+    for part in (settings.gemini_scoring_models or "").split(","):
+        name, _, limit = part.strip().partition(":")
+        if name.strip():
+            budget = int(limit) if limit.strip().isdigit() else settings.gemini_daily_request_limit
+            pool.append((name.strip(), budget))
+    return pool or [(settings.gemini_scoring_model, settings.gemini_daily_request_limit)]
+
+
+def gemini_model_version(model: str) -> str:
+    return f"gemini:{model}"
+
+
+MODEL_GEMINI = lambda: gemini_model_version(gemini_scoring_pool()[0][0])   # noqa: E731
 MODEL_NVIDIA = lambda: f"nvidia:{settings.nvidia_model}"           # noqa: E731
 
 
@@ -49,7 +64,11 @@ def valid_score_model_versions() -> tuple[str, ...]:
     """Models that make a current-profile score cacheable."""
     versions = ["prefilter"]
     if settings.gemini_api_key:
-        versions.append(MODEL_GEMINI())
+        # Every pool model is authoritative: a batch scored by the fallback
+        # model must not send the job back to the queue.
+        for model in [m for m, _ in gemini_scoring_pool()] + [settings.gemini_scoring_model]:
+            if gemini_model_version(model) not in versions:
+                versions.append(gemini_model_version(model))
     if settings.nvidia_api_key:
         versions.append(MODEL_NVIDIA())
     return tuple(versions)
