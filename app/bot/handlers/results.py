@@ -9,7 +9,7 @@ from app.api._ratelimit import get_user_rate_limit_retry_after
 from app.config import settings
 from app.database import async_session
 from app.models.job import Job
-from app.scoring.matcher import analyze_single_job
+from app.scoring.matcher import analyze_single_job, resolve_user_language
 from app.services.tracker_service import save_job, mark_applied, mark_rejected
 from app.services.user_service import get_or_create_user
 
@@ -59,7 +59,11 @@ async def ai_analysis_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             )
             return
 
-        analysis = await analyze_single_job(job, profile)
+        analysis = await analyze_single_job(
+            job,
+            profile,
+            language=resolve_user_language(user),
+        )
 
     await query.edit_message_text(text=f"{original_text}\n\n🤖 Анализ — см. ниже ⬇️")
     full_text = f"🤖 АНАЛИЗ: {job.title}\n\n{analysis}"

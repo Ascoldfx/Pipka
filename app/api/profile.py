@@ -10,13 +10,14 @@ import sys
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Body, File, Form, HTTPException, Request, UploadFile
 from sqlalchemy import select
 
 from app.api._helpers import VALID_WORK_MODES, get_user
 from app.api.stats import invalidate_stats_cache
 from app.database import async_session
 from app.models.user import UserProfile
+from app.scoring.matcher import SUPPORTED_UI_LANGUAGES, normalise_ui_language, resolve_user_language
 from app.scoring.profile_hash import compute_profile_hash
 from app.scoring.rules import INVALID_EXCLUSION_VALUES
 from app.services.embedding_service import invalidate_profile_embedding
@@ -151,6 +152,34 @@ async def get_profile(request: Request):
         }
 
 
+@router.post("/api/profile/language")
+async def update_profile_language(
+    request: Request,
+    payload: dict = Body(...),
+):
+    """Persist UI & AI-verdict language for regular clients.
+
+    The admin/owner account stays on its configured language (``ru``) so UI
+    experiments never alter the owner's AI output language.
+    """
+    raw_lang = str(payload.get("language") or "").strip().lower()
+    if raw_lang == "uk":
+        raw_lang = "ua"
+    if raw_lang not in SUPPORTED_UI_LANGUAGES:
+        raise HTTPException(status_code=400, detail="Unsupported language")
+
+    async with async_session() as session:
+        user = await get_user(request, session)
+        if not user:
+            raise HTTPException(status_code=401, detail="Login required")
+        if user.role == "admin":
+            return {"ok": True, "language": resolve_user_language(user), "preserved": True}
+        if user.language != raw_lang:
+            user.language = raw_lang
+            await session.commit()
+        return {"ok": True, "language": user.language, "preserved": False}
+
+
 @router.post("/api/profile")
 async def update_profile(
     request: Request,
@@ -163,6 +192,7 @@ async def update_profile(
     excluded_companies: str = Form(None),
     english_only: str = Form(None),
     target_companies: str = Form(None),
+    language: str = Form(None),
 ):
     # Salary / experience / language preferences are intentionally absent:
     # incomplete listing data made them noise rather than reliable signals.
@@ -186,6 +216,10 @@ async def update_profile(
 
             if resume_text is not None:
                 p.resume_text = resume_text
+            if language is not None and user.role != "admin":
+                resolved_lang = normalise_ui_language(language, default="")
+                if resolved_lang:
+                    user.language = resolved_lang
             if target_titles is not None:
                 items = [
                     t.strip()[:MAX_PROFILE_FIELD_LEN]

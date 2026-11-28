@@ -62,7 +62,9 @@ window.fetch = (input, init = {}) => {
 
 ## i18n — по умолчанию EN
 
-`TRANSLATIONS` в `dashboard.html` — четыре словаря дашборда (EN / RU / DE / ES) и шесть словарей гостевого лендинга `GUEST_I18N` (EN / RU / DE / FR / ES / UA). Активный язык хранится в `localStorage['pipka_lang']` (и `pipka_guest_lang` для лендинга). **Для нового пользователя дефолтный язык везде — английский (`en`)** (`_detectLang()` возвращает `'en'`, если пользователь ещё явно не выбирал язык; в модели `User.language` также default `'en'`).
+`TRANSLATIONS` в `dashboard.html` — четыре словаря дашборда (EN / RU / DE / ES) и шесть словарей гостевого лендинга `GUEST_I18N` (EN / RU / DE / FR / ES / UA). Активный язык хранится в `localStorage['pipka_lang']`, cookie `pipka_pref_lang` (для передачи выбора гостя через Google OAuth) и `pipka_guest_lang`. **Для нового пользователя и гостя дефолтный язык везде — английский (`en`)** (`_detectLang()` возвращает `'en'`, в модели `User.language` default `'en'`).
+
+Для обычных клиентов (`role !== 'admin'`) выбор языка в настройках (`setLang`) или при сохранении профиля синхронизируется в БД через `POST /api/profile/language`, чтобы AI-вердикты и детальный анализ приходили на языке интерфейса. Аккаунт владельца (`role === 'admin'`) сохраняет свой настроенный язык (`ru`) без автоматической перезаписи.
 
 ```js
 const TRANSLATIONS = {

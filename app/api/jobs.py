@@ -13,7 +13,7 @@ from app.api.stats import invalidate_stats_cache
 from app.database import async_session
 from app.models.application import Application
 from app.models.job import URL_STATUS_SUPPRESSED, Job, JobScore
-from app.scoring.matcher import analyze_single_job
+from app.scoring.matcher import analyze_single_job, resolve_user_language
 from app.services.tracker_service import (
     check_auto_exclude_company,
     mark_applied,
@@ -368,7 +368,11 @@ async def analyze_job(job_id: int, request: Request):
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
         try:
-            analysis = await analyze_single_job(job, user.profile)
+            analysis = await analyze_single_job(
+                job,
+                user.profile,
+                language=resolve_user_language(user),
+            )
         except Exception:
             logger.exception("analyze_single_job failed: job_id=%s", job_id)
             raise HTTPException(status_code=502, detail="Analysis service unavailable")

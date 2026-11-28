@@ -73,10 +73,56 @@ For each job, return a JSON object with:
 - "job_index": the index number
 - "score": 0-100 (be strict — most jobs should score 30-60, only genuinely strong target-role matches get 70+)
 - "breakdown": {{"relevance": 0-100, "seniority": 0-100, "language_fit": 0-100, "location": 0-100}}
-- "verdict": 1-2 sentence assessment in Russian. Mention: seniority level, company type, language requirements, relevance to candidate's background.
-- "red_flags": list of concerns (in Russian)
+- "verdict": 1-2 sentence assessment in English. Mention: seniority level, company type, language requirements, relevance to candidate's background.
+- "red_flags": list of concerns (in English)
 
 Return a JSON array. Only valid JSON, no markdown fences."""
+
+
+VERDICT_LANGUAGE_NAMES: dict[str, str] = {
+    "en": "English",
+    "ru": "Russian",
+    "de": "German",
+    "fr": "French",
+    "es": "Spanish",
+    "ua": "Ukrainian",
+}
+SUPPORTED_UI_LANGUAGES = frozenset(VERDICT_LANGUAGE_NAMES)
+
+
+def normalise_ui_language(raw: object, *, default: str = "en") -> str:
+    """Normalise a UI language code to a supported 2-letter tag."""
+    code = str(raw or "").strip().lower()
+    if code == "uk":
+        code = "ua"
+    return code if code in SUPPORTED_UI_LANGUAGES else default
+
+
+def resolve_user_language(user: User | None) -> str:
+    """Return the AI verdict/analysis language for a user.
+
+    The owner/admin account stays on its configured language (``ru``), while
+    new clients and guests default to ``en`` or follow their chosen UI language.
+    """
+    if user is None:
+        return "en"
+    fallback = "ru" if getattr(user, "role", None) == "admin" else "en"
+    return normalise_ui_language(getattr(user, "language", None), default=fallback)
+
+
+def render_scoring_prompt(
+    profile_text: str,
+    jobs_text: str,
+    language: str = "en",
+) -> str:
+    """Format ``SCORING_PROMPT`` with the user's target verdict/red-flag language."""
+    lang_code = normalise_ui_language(language, default="en")
+    lang_name = VERDICT_LANGUAGE_NAMES[lang_code]
+    rendered = SCORING_PROMPT.format(profile_text=profile_text, jobs_text=jobs_text)
+    if lang_code != "en":
+        rendered = rendered.replace("assessment in English.", f"assessment in {lang_name}.")
+        rendered = rendered.replace("(in English)", f"(in {lang_name})")
+    return rendered + f"\n\n## Output Language\nWrite \"verdict\" and \"red_flags\" strictly in {lang_name}."
 
 
 RESUME_MAX_CHARS = 2500  # keep prompt size sane; covers ~400 words of background
@@ -159,18 +205,45 @@ async def score_jobs(
     return []
 
 
-async def analyze_single_job(job: Job, profile: UserProfile) -> str:
+async def analyze_single_job(
+    job: Job,
+    profile: UserProfile,
+    language: str | None = None,
+) -> str:
     """Detailed analysis of a single job for the inline button."""
     profile_text = build_profile_text(profile)
-    prompt = (
-        f"Ты Executive Recruiter. Профиль кандидата:\n{profile_text}\n\n"
-        f"Вакансия: {job.title}\nКомпания: {job.company_name}\n"
-        f"Локация: {job.location} ({job.country})\n"
-        f"Описание: {(job.description or '')[:1500]}\n\n"
-        "Дай детальный анализ: совпадение, плюсы, минусы, рекомендации. "
-        "Если вакансия на немецком, переведи суть на русский. Ответ на русском."
+    lang_code = normalise_ui_language(
+        language if language is not None else getattr(getattr(profile, "user", None), "language", None),
+        default="ru" if language is None else "en",
     )
-    
+    lang_name = VERDICT_LANGUAGE_NAMES[lang_code]
+    if lang_code == "ru":
+        prompt = (
+            f"Ты Executive Recruiter. Профиль кандидата:\n{profile_text}\n\n"
+            f"Вакансия: {job.title}\nКомпания: {job.company_name}\n"
+            f"Локация: {job.location} ({job.country})\n"
+            f"Описание: {(job.description or '')[:1500]}\n\n"
+            "Дай детальный анализ: совпадение, плюсы, минусы, рекомендации. "
+            "Если вакансия на немецком, переведи суть на русский. Ответ на русском."
+        )
+        empty_msg = "Пустой ответ от NVIDIA"
+        err_prefix = "Ошибка анализа NVIDIA"
+        unavailable_msg = "Детальный анализ недоступен: API-ключи Gemini и NVIDIA отсутствуют."
+    else:
+        prompt = (
+            f"You are a strict Executive Recruiter AI. Candidate profile:\n{profile_text}\n\n"
+            f"Job title: {job.title}\nCompany: {job.company_name}\n"
+            f"Location: {job.location} ({job.country})\n"
+            f"Description: {(job.description or '')[:1500]}\n\n"
+            f"Provide a detailed assessment in {lang_name}: overall fit, key strengths, "
+            f"gaps/risks, and actionable recommendations. If the job posting is written in "
+            f"another language, translate/summarize the key points into {lang_name}. "
+            f"Respond strictly in {lang_name}."
+        )
+        empty_msg = "Empty response from NVIDIA"
+        err_prefix = "NVIDIA analysis error"
+        unavailable_msg = "Detailed analysis unavailable: Gemini and NVIDIA API keys are not configured."
+
     if settings.gemini_api_key and settings.gemini_detailed_analysis_enabled:
         try:
             response = await generate_gemini_content(
@@ -204,9 +277,9 @@ async def analyze_single_job(job: Job, profile: UserProfile) -> str:
                 resp = await client.post(url, headers=headers, json=payload)
                 resp.raise_for_status()
                 data = resp.json()
-                return data["choices"][0]["message"].get("content") or "Пустой ответ от NVIDIA"
+                return data["choices"][0]["message"].get("content") or empty_msg
         except Exception as e:
             logger.error("NVIDIA analysis error: %s", e)
-            return f"Ошибка анализа NVIDIA: {str(e)[:100]}"
-            
-    return "Детальный анализ недоступен: API-ключи Gemini и NVIDIA отсутствуют."
+            return f"{err_prefix}: {str(e)[:100]}"
+
+    return unavailable_msg

@@ -10,6 +10,7 @@ Endpoint: OpenAI-compatible chat completions at nvidia_base_url.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import random
@@ -31,7 +32,12 @@ from tenacity import (
 from app.config import settings
 from app.models.job import Job, JobScore
 from app.models.user import User
-from app.scoring.matcher import SCORING_PROMPT, build_profile_text, validated_job_index
+from app.scoring.matcher import (
+    build_profile_text,
+    render_scoring_prompt,
+    resolve_user_language,
+    validated_job_index,
+)
 from app.scoring.profile_hash import MODEL_NVIDIA, compute_profile_hash
 from app.services.ops_service import record_ops_event
 
@@ -329,12 +335,28 @@ def _parse_scores(raw: str, jobs: list[Job]) -> list[tuple[Job, int, str]]:
 async def _score_batch(
     jobs: list[Job],
     profile_text: str,
+    language: str = "en",
 ) -> list[tuple[Job, int, str]]:
-    prompt = SCORING_PROMPT.format(profile_text=profile_text, jobs_text=_build_jobs_text(jobs))
+    prompt = render_scoring_prompt(
+        profile_text=profile_text,
+        jobs_text=_build_jobs_text(jobs),
+        language=language,
+    )
     raw = await _call_nvidia(prompt, len(jobs))
     if not raw:
         return []
     return _parse_scores(raw, jobs)
+
+
+async def _run_score_batch(
+    jobs: list[Job],
+    profile_text: str,
+    language: str,
+) -> list[tuple[Job, int, str]]:
+    """Invoke ``_score_batch`` while staying compatible with 2-arg test stubs."""
+    if "language" in inspect.signature(_score_batch).parameters:
+        return await _score_batch(jobs, profile_text, language=language)
+    return await _score_batch(jobs, profile_text)
 
 
 # ---------------------------------------------------------------------------
@@ -361,6 +383,7 @@ async def score_jobs_nvidia(
 
     profile_text = build_profile_text(profile)
     profile_hash = compute_profile_hash(profile)
+    verdict_lang = resolve_user_language(user)
     model_version = MODEL_NVIDIA()
     new_scores: list[JobScore] = []
     batch_size = _nvidia_batch_size()
@@ -373,7 +396,7 @@ async def score_jobs_nvidia(
             logger.info("NVIDIA scoring time budget reached after %d/%d jobs", i, len(jobs))
             break
         batch = jobs[i : i + batch_size]
-        batch_results = await _score_batch(batch, profile_text)
+        batch_results = await _run_score_batch(batch, profile_text, verdict_lang)
         if not batch_results:
             continue
 
@@ -445,6 +468,7 @@ async def idle_rescore_for_user(
 
     profile_text = build_profile_text(profile)
     profile_hash = compute_profile_hash(profile)
+    verdict_lang = resolve_user_language(user)
     model_version = MODEL_NVIDIA()
     budget = settings.nvidia_max_per_run
     batch_size = _nvidia_batch_size()
@@ -480,7 +504,7 @@ async def idle_rescore_for_user(
         if budget <= 0:
             break
         batch = a_jobs[i : i + batch_size][:budget]
-        batch_results = await _score_batch(batch, profile_text)
+        batch_results = await _run_score_batch(batch, profile_text, verdict_lang)
         for job, score, verdict in batch_results:
             js = score_map.get(job.id)
             if not js:
@@ -520,7 +544,7 @@ async def idle_rescore_for_user(
             if budget <= 0:
                 break
             batch = b_jobs[i : i + batch_size][:budget]
-            batch_results = await _score_batch(batch, profile_text)
+            batch_results = await _run_score_batch(batch, profile_text, verdict_lang)
             for job, score, verdict in batch_results:
                 js = b_map.get(job.id)
                 if not js:

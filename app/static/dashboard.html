@@ -608,12 +608,23 @@ function _detectLang() {
 }
 let _lang = _detectLang();
 function T(key) { return (TRANSLATIONS[_lang] || TRANSLATIONS.en)[key] || (TRANSLATIONS.en[key] || key); }
-function setLang(lang) {
-  _lang = lang;
-  localStorage.setItem('pipka_lang', lang);
+function setLang(lang, persist=true) {
+  _lang = _SUPPORTED_LANGS.includes(lang) ? lang : 'en';
+  try {
+    localStorage.setItem('pipka_lang', _lang);
+    localStorage.setItem('pipka_lang_explicit', '1');
+    document.cookie = 'pipka_pref_lang=' + encodeURIComponent(_lang) + '; path=/; max-age=2592000; SameSite=Lax';
+  } catch(e){}
   applyLang();
   loadJobs();
   if(typeof S !== 'undefined' && S.activeTab === 'settings') loadProfile();
+  if (persist && typeof S !== 'undefined' && S && S.authenticated && S.role !== 'admin') {
+    fetch('/api/profile/language', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({language: _lang})
+    }).catch(() => {});
+  }
 }
 function applyLang() {
   document.querySelectorAll('[data-i18n]').forEach(el => {
@@ -771,6 +782,8 @@ function switchGuestLanguage(lang, userInitiated=false) {
     if (userInitiated && _SUPPORTED_LANGS.includes(resolved)) {
       _lang = resolved;
       localStorage.setItem('pipka_lang', resolved);
+      localStorage.setItem('pipka_lang_explicit', '1');
+      document.cookie = 'pipka_pref_lang=' + encodeURIComponent(resolved) + '; path=/; max-age=2592000; SameSite=Lax';
     }
   } catch(e){}
 }
@@ -2152,6 +2165,7 @@ async function saveProfile(){
   const fd=new FormData();
   fd.append('resume_text',resumeVal);
   fd.append('target_titles',titlesVal);
+  if (S.role !== 'admin') fd.append('language', _lang);
   fd.append('excluded_keywords', _excludedKws.join(', '));
   if($('s-excluded-companies')) fd.append('excluded_companies',$('s-excluded-companies').value);
   fd.append('english_only', $('s-english-only') && $('s-english-only').checked ? '1' : '0');
@@ -2976,6 +2990,27 @@ async function initApp() {
       document.body.classList.remove('guest-mode');
       document.querySelectorAll('.guest-only').forEach(el => el.style.display = 'none');
       document.querySelectorAll('.auth-only').forEach(el => el.style.display = '');
+      if (S.role !== 'admin') {
+        let explicitLang = null;
+        try {
+          if (localStorage.getItem('pipka_lang_explicit') === '1') {
+            explicitLang = localStorage.getItem('pipka_lang');
+          }
+        } catch(e) {}
+        if (explicitLang && _SUPPORTED_LANGS.includes(explicitLang)) {
+          _lang = explicitLang;
+          if (me.language && me.language !== explicitLang) {
+            fetch('/api/profile/language', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({language: explicitLang})
+            }).catch(() => {});
+          }
+        } else if (me.language && _SUPPORTED_LANGS.includes(me.language)) {
+          _lang = me.language;
+          try { localStorage.setItem('pipka_lang', _lang); } catch(e) {}
+        }
+      }
       S.hasResume = !!me.has_resume;
       S.hasTitles = !!me.has_titles;
       S.hasCountries = !!me.has_countries;

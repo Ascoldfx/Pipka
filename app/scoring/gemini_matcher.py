@@ -28,7 +28,12 @@ from app.models.job import URL_STATUS_SUPPRESSED, Job, JobScore
 from app.models.ops_event import OpsEvent
 from app.models.user import User
 from app.scoring.gemini_client import generate_gemini_content
-from app.scoring.matcher import SCORING_PROMPT, build_profile_text, validated_job_index
+from app.scoring.matcher import (
+    build_profile_text,
+    render_scoring_prompt,
+    resolve_user_language,
+    validated_job_index,
+)
 from app.scoring.profile_hash import (
     MODEL_GEMINI,
     compute_profile_hash,
@@ -296,14 +301,16 @@ async def _generate_with_fallback(prompt: str, batch_size: int):
 async def _call_gemini_raw(
     jobs: list[Job],
     profile_text: str,
+    language: str = "en",
 ) -> tuple[list[tuple[Job, int, str]], str | None]:
     """Call Gemini, return ([(job, score, verdict)], model used). No DB interaction."""
     if not is_gemini_available():
         return [], None
 
-    prompt = SCORING_PROMPT.format(
+    prompt = render_scoring_prompt(
         profile_text=profile_text,
         jobs_text=_build_jobs_text(jobs),
+        language=language,
     )
     model = None
     try:
@@ -369,6 +376,7 @@ async def score_jobs_gemini(
 
     profile_text = build_profile_text(profile)
     profile_hash = compute_profile_hash(profile)
+    verdict_lang = resolve_user_language(user)
     new_scores: list[JobScore] = []
 
     for i in range(0, len(jobs), settings.max_jobs_per_scoring_batch):
@@ -379,7 +387,7 @@ async def score_jobs_gemini(
             await asyncio.sleep(settings.gemini_batch_delay)
 
         batch = jobs[i : i + settings.max_jobs_per_scoring_batch]
-        batch_results, model = await _call_gemini_raw(batch, profile_text)
+        batch_results, model = await _call_gemini_raw(batch, profile_text, language=verdict_lang)
         if not batch_results:
             continue
         model_version = gemini_model_version(model)
@@ -524,13 +532,14 @@ async def recheck_zero_scores(
 
     checked = 0
     upgraded = 0
+    verdict_lang = resolve_user_language(user)
 
     for i in range(0, len(jobs_list), settings.max_jobs_per_scoring_batch):
         if i > 0:
             await asyncio.sleep(settings.gemini_batch_delay)
 
         batch = jobs_list[i : i + settings.max_jobs_per_scoring_batch]
-        raw, model = await _call_gemini_raw(batch, profile_text)
+        raw, model = await _call_gemini_raw(batch, profile_text, language=verdict_lang)
         if raw:
             model_version = gemini_model_version(model)
 

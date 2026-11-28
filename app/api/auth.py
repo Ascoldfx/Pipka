@@ -9,6 +9,7 @@ from fastapi.responses import RedirectResponse
 
 from app.config import settings
 from app.database import async_session
+from app.scoring.matcher import normalise_ui_language, resolve_user_language
 from app.services.user_service import UserAccessDenied, get_or_create_google_user
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,15 @@ async def google_callback(request: Request):
             logger.warning("OAuth access denied by registration policy")
             return RedirectResponse(url="/?error=access_denied")
 
+        # Persist guest language selection for new / non-onboarded regular users,
+        # while leaving the owner's (admin) account language untouched.
+        pref_lang = request.cookies.get("pipka_pref_lang")
+        if pref_lang and user.role != "admin" and not user.onboarded:
+            resolved_pref = normalise_ui_language(pref_lang, default="")
+            if resolved_pref and user.language != resolved_pref:
+                user.language = resolved_pref
+                await session.commit()
+
         # Session-fixation defense: clear ANY pre-login state before writing
         # the authenticated identity. If an attacker pre-set ``pipka_session``
         # on the victim's browser (subdomain XSS, MITM on plain HTTP, etc.),
@@ -111,7 +121,13 @@ async def get_me(request: Request):
     csrf_token = request.session.get("csrf_token", "")
     logger.info("API /api/me called: user_id=%s session_keys=%s", user_id, list(request.session.keys()))
     if not user_id:
-        return {"authenticated": False, "role": "guest", "csrf_token": csrf_token}
+        guest_lang = normalise_ui_language(request.cookies.get("pipka_pref_lang"), default="en")
+        return {
+            "authenticated": False,
+            "role": "guest",
+            "language": guest_lang,
+            "csrf_token": csrf_token,
+        }
 
     # One short query for the live telegram_id — session has it from login,
     # but the scheduler's Forbidden handler updates the DB row only.
@@ -123,6 +139,7 @@ async def get_me(request: Request):
     has_resume = False
     has_titles = False
     has_countries = False
+    user_language = "en"
     async with async_session() as session:
         from sqlalchemy import select  # noqa: PLC0415
         from sqlalchemy.orm import selectinload  # noqa: PLC0415
@@ -138,6 +155,7 @@ async def get_me(request: Request):
             credits_val = user_row.credits
             subscription_tier = user_row.subscription_tier or "free"
             unlimited_credits = has_unlimited_credits(user_row)
+            user_language = resolve_user_language(user_row)
             p = user_row.profile
             if p:
                 has_resume = bool((p.resume_text or "").strip())
@@ -151,6 +169,7 @@ async def get_me(request: Request):
         "name": request.session.get("user_name", ""),
         "avatar": request.session.get("user_avatar", ""),
         "role": request.session.get("user_role", "user"),
+        "language": user_language,
         "credits": credits_val,
         "subscription_tier": subscription_tier,
         "unlimited_credits": unlimited_credits,
