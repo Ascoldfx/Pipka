@@ -66,13 +66,26 @@ def _job_url(hit: dict) -> str:
     return f"{BASE_URL}/en/jobs"
 
 
-def _location(hit: dict) -> tuple[str | None, str | None]:
-    """Return (location_str, country_code) from offices list."""
+def _location(
+    hit: dict,
+    preferred_countries: set[str] | None = None,
+) -> tuple[str | None, str | None]:
+    """Return (location_str, country_code) from offices list.
+
+    Multi-office postings match Algolia's country facet when *any* office is in
+    the target market, so prefer an office in ``preferred_countries`` over an
+    unrelated headquarters in ``offices[0]``.
+    """
     offices = hit.get("offices") or []
     if not offices:
         return None, None
-    # Prefer first office
     office = offices[0]
+    if preferred_countries:
+        for candidate in offices:
+            cc = (candidate.get("country_code") or "").strip().lower()
+            if cc in preferred_countries:
+                office = candidate
+                break
     city = office.get("city") or ""
     country = office.get("country_code") or ""
     location = ", ".join(filter(None, [city, country]))
@@ -109,9 +122,11 @@ class WTTJSource(JobSource):
         results: list[RawJob] = []
         seen: set[str] = set()
 
+        target_country_set = {cc.lower() for cc in country_codes}
+
         async with aiohttp.ClientSession(headers=headers) as session:
             for query in params.queries:
-                jobs = await self._search_query(session, query, country_facets)
+                jobs = await self._search_query(session, query, country_facets, target_country_set)
                 for job in jobs:
                     if job.external_id not in seen:
                         seen.add(job.external_id)
@@ -125,6 +140,7 @@ class WTTJSource(JobSource):
         session: aiohttp.ClientSession,
         query: str,
         country_facets: list[str],
+        target_countries: set[str] | None = None,
     ) -> list[RawJob]:
         payload = {
             "requests": [
@@ -163,7 +179,7 @@ class WTTJSource(JobSource):
                 org = hit.get("organization") or {}
                 company = org.get("name", "").strip() if isinstance(org, dict) else ""
 
-                location, country = _location(hit)
+                location, country = _location(hit, target_countries)
                 description = _build_description(hit)
                 url = _job_url(hit)
 

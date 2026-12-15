@@ -432,21 +432,14 @@ async def _score_and_notify(bot_app, user: User, all_jobs: list[Job], session):
     to_score = prioritized_jobs[:per_user_batch]
 
     score_fn = _backfill_score_fn()
-    if score_fn.__name__ == "score_jobs_gemini":
-        from app.scoring.gemini_matcher import is_gemini_available  # noqa: PLC0415
-        if not is_gemini_available():
-            logger.info("Gemini circuit breaker is open. Falling back to NVIDIA for real-time scoring.")
-            from app.scoring.nvidia_matcher import score_jobs_nvidia  # noqa: PLC0415
-            score_fn = score_jobs_nvidia
-
     logger.info("Using %s for real-time scoring", score_fn.__name__)
-    if score_fn.__name__ == "score_jobs_nvidia":
-        # Real-time scoring runs inside the scan lock: a degraded NVIDIA
-        # (15 jobs x 120s timeouts) previously stretched scans to 30+ minutes.
-        deadline = time.monotonic() + settings.nvidia_realtime_max_seconds
-        scores = await score_fn(to_score, user, session, deadline=deadline)
-    else:
-        scores = await score_fn(to_score, user, session)
+    # Real-time scoring runs inside the scan lock: bound any NVIDIA fallback by
+    # nvidia_realtime_max_seconds and fail over immediately in the same scan if
+    # the Gemini pool returns empty / exhausts mid-run.
+    realtime_deadline = time.monotonic() + settings.nvidia_realtime_max_seconds
+    scores = await _score_backfill_batch(
+        score_fn, to_score, user, session, deadline=realtime_deadline
+    )
 
     if scores and not has_unlimited_credits(user):
         deducted = min(user.credits, len(scores))
@@ -632,7 +625,7 @@ async def _score_backfill_batch(
         return await score_jobs_nvidia(jobs, user, session, deadline=deadline)
 
     scores = await score_fn(jobs, user, session)
-    if not is_gemini_available() and settings.nvidia_api_key:
+    if (not is_gemini_available() or (not scores and jobs)) and settings.nvidia_api_key:
         await record_ops_event(
             "scoring_fallback",
             "success",
@@ -1063,14 +1056,25 @@ async def _embed_index(*, min_pending_jobs: int | None = None):
     if counts.get("skipped"):
         return
     logger.info("Embedding indexer finished: %s", counts)
+    err_cnt = int(counts.get("errors", 0) or 0)
+    done_cnt = int(counts.get("jobs", 0) or 0) + int(counts.get("profiles", 0) or 0)
+    if err_cnt > 0 and done_cnt == 0:
+        ev_status = "error"
+    elif err_cnt > 0:
+        ev_status = "warn"
+    else:
+        ev_status = "success"
+    msg = (
+        f"jobs={counts['jobs']} profiles={counts['profiles']} "
+        f"pending={counts.get('pending', -1)}"
+    )
+    if err_cnt:
+        msg += f" errors={err_cnt} ({counts.get('last_error', '')[:100]})"
     await record_ops_event(
         "embedding_index",
-        "success",
+        ev_status,
         source=f"{settings.embedding_provider}_embedding",
-        message=(
-            f"jobs={counts['jobs']} profiles={counts['profiles']} "
-            f"pending={counts.get('pending', -1)}"
-        ),
+        message=msg,
         payload={**counts, "burst_threshold": min_pending_jobs},
     )
 

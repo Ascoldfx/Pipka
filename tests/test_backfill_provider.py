@@ -67,3 +67,30 @@ async def test_backfill_falls_back_to_nvidia_in_same_batch(monkeypatch):
 
     assert result == ["nvidia-score"]
     assert calls == ["gemini", "nvidia"]
+
+
+@pytest.mark.asyncio
+async def test_batch_falls_back_to_nvidia_even_when_breaker_stays_closed_on_empty_pool(monkeypatch):
+    calls: list[str] = []
+
+    async def gemini_score(*_args):
+        calls.append("gemini")
+        return []
+
+    gemini_score.__name__ = "score_jobs_gemini"
+
+    async def nvidia_score(*_args, **_kwargs):
+        calls.append("nvidia")
+        return ["nvidia-score"]
+
+    # Simulates 2026-12-14: first model unparked right as the pool loop ended,
+    # so is_gemini_available() stayed True despite gemini_score returning [].
+    monkeypatch.setattr(gemini_matcher, "is_gemini_available", lambda: True)
+    monkeypatch.setattr(settings, "nvidia_api_key", "nvidia-test")
+    monkeypatch.setattr("app.scoring.nvidia_matcher.score_jobs_nvidia", nvidia_score)
+    monkeypatch.setattr("app.services.scheduler_service.record_ops_event", AsyncMock())
+
+    result = await _score_backfill_batch(gemini_score, [object()], object(), object())
+
+    assert result == ["nvidia-score"]
+    assert calls == ["gemini", "nvidia"]

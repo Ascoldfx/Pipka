@@ -60,7 +60,8 @@
 
 ## Changelog
 
-- [[Changelog 2026-11]] — меньше вакансий (рынок, не сбой), аудит правок 23.10, пул моделей Gemini
+- [[Changelog 2026-12]] — аудит очередей, переход на `nemotron-3.5-embed-1b`, починка логов Alembic, строгий фильтр Германии в ленте, пауза Jooble на `429`
+- [[Changelog 2026-11]] — меньше вакансий (рынок, не сбой), аудит правок 23.10, пул моделей Gemini, адаптация языка AI-вердиктов
 - [[Changelog 2026-10]] — Южная Корея как whitelist-рынок: реестр работодателей, Greenhouse-источник, языковой фильтр
 - [[Changelog 2026-09]] — NVIDIA streaming fallback, модель scoring, Ops security-probe filtering и состояние production
 - [[Changelog 2026-08]] — security audit, фильтры, AI-cache, географический dedup, backup restore-test

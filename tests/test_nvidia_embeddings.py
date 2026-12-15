@@ -34,6 +34,16 @@ async def test_nemotron_uses_passage_and_query_modes(monkeypatch):
 
     await nvidia_embedding_client.embed_nvidia_text("profile", task_type="retrieval_query")
     assert client.kwargs["json"]["input_type"] == "query"
+    # Retired nemotron-3-embed-1b (HTTP 410) is mapped automatically to 3.5.
+    assert client.kwargs["json"]["model"] == "nvidia/nemotron-3.5-embed-1b"
+
+
+def test_default_embedding_model_is_nemotron_3_5():
+    assert settings.embedding_model == "nvidia/nemotron-3.5-embed-1b"
+    assert (
+        nvidia_embedding_client.resolve_nvidia_embedding_model("nvidia/nemotron-3-embed-1b")
+        == "nvidia/nemotron-3.5-embed-1b"
+    )
 
 
 @pytest.mark.asyncio

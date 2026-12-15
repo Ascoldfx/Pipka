@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from logging.config import fileConfig
 
 from sqlalchemy import pool
@@ -10,9 +11,12 @@ from alembic import context
 # this is the Alembic Config object
 config = context.config
 
-# Interpret the config file for Python logging.
-if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+# Interpret the config file for Python logging only when running standalone
+# from the Alembic CLI. Inside the live application ``logging.basicConfig`` has
+# already configured root handlers and ``app.*`` loggers; calling ``fileConfig``
+# with its default ``disable_existing_loggers=True`` would silence them.
+if config.config_file_name is not None and not logging.getLogger().handlers:
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Import models
 from app.models import Base  # noqa: E402

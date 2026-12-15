@@ -14,7 +14,10 @@ from app.config import settings
 from app.models.job import Job, JobScore
 from app.models.user import User, UserProfile
 from app.scoring.gemini_client import get_gemini_client
-from app.scoring.nvidia_embedding_client import embed_nvidia_text
+from app.scoring.nvidia_embedding_client import (
+    embed_nvidia_text,
+    resolve_nvidia_embedding_model,
+)
 from app.scoring.profile_hash import compute_profile_hash
 from app.services.user_scope_service import ActiveTargetScope, active_target_scope
 
@@ -23,6 +26,13 @@ logger = logging.getLogger(__name__)
 _embed_lock = asyncio.Lock()
 _pace_lock = asyncio.Lock()
 _last_embed_call: float = 0.0
+_run_embed_errors: list[str] = []
+
+
+def _active_embedding_model_label() -> str:
+    if settings.embedding_provider.lower() == "nvidia":
+        return resolve_nvidia_embedding_model(settings.embedding_model)
+    return settings.embedding_model
 
 
 def _is_postgres(session: AsyncSession) -> bool:
@@ -224,14 +234,19 @@ async def index_missing_embeddings(
         else:
             pending_jobs = -1
 
+        _run_embed_errors.clear()
         indexed_jobs = await _index_jobs(session, cutoff=cutoff, scope=scope)
         indexed_profiles = await _index_profiles(session) if include_profiles else 0
-        return {
+        out: dict[str, Any] = {
             "jobs": indexed_jobs,
             "profiles": indexed_profiles,
             "pending": pending_jobs,
             "skipped": 0,
         }
+        if _run_embed_errors:
+            out["errors"] = len(_run_embed_errors)
+            out["last_error"] = _run_embed_errors[-1][:200]
+        return out
 
 
 async def _index_jobs(
@@ -265,6 +280,7 @@ async def _index_jobs(
     await session.commit()
 
     indexed = 0
+    model_label = _active_embedding_model_label()
     for job in jobs:
         try:
             embedding = await embed_text(build_job_embedding_text(job), task_type="retrieval_document")
@@ -281,7 +297,7 @@ async def _index_jobs(
                 {
                     "job_id": job.id,
                     "embedding": _vector_literal(embedding),
-                    "model": settings.embedding_model,
+                    "model": model_label,
                     "updated_at": datetime.now(),
                 },
             )
@@ -290,7 +306,14 @@ async def _index_jobs(
             indexed += 1
         except Exception as exc:
             await session.rollback()
-            logger.warning("Job embedding failed job_id=%s: %s", job.id, exc)
+            err_status = getattr(getattr(exc, "response", None), "status_code", None)
+            err_detail = f"{type(exc).__name__}({err_status}): {exc}" if err_status else f"{type(exc).__name__}: {exc}"
+            _run_embed_errors.append(err_detail)
+            logger.warning("Job embedding failed job_id=%s: %s", job.id, err_detail)
+            # Stop hammering a retired model (404/410) or broken key (401/403)
+            # across all 70 rows of the batch.
+            if err_status in {401, 403, 404, 410}:
+                break
     return indexed
 
 
@@ -338,7 +361,7 @@ async def _index_profiles(session: AsyncSession) -> int:
                 {
                     "profile_id": profile.id,
                     "embedding": _vector_literal(embedding),
-                    "model": settings.embedding_model,
+                    "model": _active_embedding_model_label(),
                     "updated_at": datetime.now(),
                     "profile_hash": current_hash,
                 },
@@ -348,7 +371,12 @@ async def _index_profiles(session: AsyncSession) -> int:
             indexed += 1
         except Exception as exc:
             await session.rollback()
-            logger.warning("Profile embedding failed profile_id=%s: %s", profile.id, exc)
+            err_status = getattr(getattr(exc, "response", None), "status_code", None)
+            err_detail = f"{type(exc).__name__}({err_status}): {exc}" if err_status else f"{type(exc).__name__}: {exc}"
+            _run_embed_errors.append(err_detail)
+            logger.warning("Profile embedding failed profile_id=%s: %s", profile.id, err_detail)
+            if err_status in {401, 403, 404, 410}:
+                break
 
     return indexed
 

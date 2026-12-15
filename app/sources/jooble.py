@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import aiohttp
 
@@ -79,6 +79,8 @@ class JoobleSource(JobSource):
         return "jooble"
 
     _auth_failed: bool = False  # class-level flag — stop retrying on 403
+    _quota_paused_until: datetime | None = None  # pause after 429 quota exhaustion
+    QUOTA_PAUSE_HOURS: int = 6
 
     # Budget control: free tier = 500 requests total (not per day).
     # We run 8 queries × 1 country × 1 page = 8 requests per scan (every 3 h).
@@ -86,12 +88,29 @@ class JoobleSource(JobSource):
     # Override via JOOBLE_REQUESTS_PER_SCAN in .env if you have a higher-limit key.
     REQUESTS_PER_SCAN: int = 8   # = len(JOOBLE_QUERIES) × 1 country × 1 page
 
+    @classmethod
+    def _is_quota_paused(cls) -> bool:
+        if cls._quota_paused_until is None:
+            return False
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        if now_utc >= cls._quota_paused_until:
+            cls._quota_paused_until = None
+            return False
+        return True
+
     async def search(self, params: SearchParams) -> list[RawJob]:
+        self._last_request_count = 0
         if not settings.jooble_api_key:
             logger.debug("Jooble: no API key configured, skipping")
             return []
         if JoobleSource._auth_failed:
             logger.warning("Jooble: skipping — previous 403, check JOOBLE_API_KEY in .env")
+            return []
+        if self._is_quota_paused():
+            logger.info(
+                "Jooble: skipping — paused until %s UTC after HTTP 429 limit exceeded",
+                JoobleSource._quota_paused_until.isoformat() if JoobleSource._quota_paused_until else "?",
+            )
             return []
 
         api_url = JOOBLE_API_URL.format(api_key=settings.jooble_api_key)
@@ -128,8 +147,8 @@ class JoobleSource(JobSource):
                     if job.external_id not in seen:
                         seen.add(job.external_id)
                         results.append(job)
-                if JoobleSource._auth_failed:
-                    break  # stop all queries on first 403
+                if JoobleSource._auth_failed or self._is_quota_paused():
+                    break  # stop remaining queries immediately on 403 or 429 quota limit
 
         logger.info(
             "Jooble: %d jobs fetched (%d API requests, budget ~500 total)",
@@ -167,7 +186,19 @@ class JoobleSource(JobSource):
                         logger.warning("Jooble: 403 Forbidden — invalid API key, disabling until restart")
                         JoobleSource._auth_failed = True
                         return []
-                    if resp.status == 429 or resp.status >= 500:
+                    if resp.status == 429:
+                        body_preview = (await resp.text())[:200]
+                        pause_until = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(
+                            hours=self.QUOTA_PAUSE_HOURS
+                        )
+                        JoobleSource._quota_paused_until = pause_until
+                        logger.warning(
+                            "Jooble: 429 quota reached (%s) — pausing Jooble until %s UTC",
+                            body_preview.strip() or "rate limit",
+                            pause_until.isoformat(),
+                        )
+                        return []
+                    if resp.status >= 500:
                         if attempt < max_retries - 1:
                             wait_sec = (2 ** attempt) + 0.5
                             logger.info("Jooble HTTP %d on query=%r (attempt %d/%d). Retrying in %.1fs...", resp.status, keywords, attempt + 1, max_retries, wait_sec)

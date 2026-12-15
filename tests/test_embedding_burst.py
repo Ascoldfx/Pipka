@@ -75,3 +75,34 @@ async def test_burst_does_not_run_for_non_nvidia_provider(monkeypatch):
     await scheduler_service._embed_index(min_pending_jobs=100)
 
     index_missing.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_scheduler_records_error_when_embedding_batch_fails_completely(monkeypatch):
+    session = object()
+
+    @asynccontextmanager
+    async def fake_session():
+        yield session
+
+    index_missing = AsyncMock(
+        return_value={
+            "jobs": 0,
+            "profiles": 0,
+            "pending": 162,
+            "skipped": 0,
+            "errors": 1,
+            "last_error": "HTTPStatusError(410): Gone",
+        }
+    )
+    record = AsyncMock()
+    monkeypatch.setattr(scheduler_service, "async_session", fake_session)
+    monkeypatch.setattr(embedding_service, "index_missing_embeddings", index_missing)
+    monkeypatch.setattr(scheduler_service, "record_ops_event", record)
+    monkeypatch.setattr(settings, "embedding_enabled", True)
+    monkeypatch.setattr(settings, "embedding_provider", "nvidia")
+
+    await scheduler_service._embed_index(min_pending_jobs=100)
+
+    assert record.await_args.args == ("embedding_index", "error")
+    assert "errors=1" in record.await_args.kwargs["message"]

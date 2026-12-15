@@ -94,7 +94,7 @@ class Settings(BaseSettings):
     # Gemini scorer quota. Its 2048-dimensional vectors need migration 0010.
     embedding_enabled: bool = True
     embedding_provider: str = "nvidia"
-    embedding_model: str = "nvidia/nemotron-3-embed-1b"
+    embedding_model: str = "nvidia/nemotron-3.5-embed-1b"
     embedding_dimension: int = 2048
     embedding_batch_delay: float = 0.8
     embedding_jobs_per_run: int = 70

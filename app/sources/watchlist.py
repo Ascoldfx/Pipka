@@ -105,7 +105,6 @@ class WatchlistSource:
 
             company_name = item.get("company", {}).get("display_name") or watchlist_company
             location = item.get("location", {}).get("display_name", "")
-            country_code = item.get("location", {}).get("area", [""])[0] if item.get("location", {}).get("area") else ""
 
             salary_min = item.get("salary_min")
             salary_max = item.get("salary_max")
@@ -121,7 +120,7 @@ class WatchlistSource:
                 title=title,
                 company_name=company_name,
                 location=location,
-                country=country_code or None,
+                country=country.upper(),
                 description=description,
                 salary_min=float(salary_min) if salary_min else None,
                 salary_max=float(salary_max) if salary_max else None,

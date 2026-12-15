@@ -220,3 +220,127 @@ async def test_scored_feed_defaults_to_newest_publication_not_highest_score(monk
     assert [job["id"] for job in by_score["jobs"]] == [older_high_score.id, newer_lower_score.id]
 
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_preferred_countries_scope_default_feed_without_hiding_explicit_filters_or_history(monkeypatch):
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+
+    async with factory() as session:
+        user = User(id=1, name="Test", profile=UserProfile(preferred_countries=["de"]))
+        germany = Job(external_id="de-1", source="test", title="Head of Procurement", country="de", dedup_hash="de-1")
+        netherlands = Job(external_id="nl-1", source="test", title="Head of Procurement", country="nl", dedup_hash="nl-1")
+        session.add_all([user, germany, netherlands])
+        await session.flush()
+        session.add_all([
+            JobScore(user_id=user.id, job_id=germany.id, score=82),
+            JobScore(user_id=user.id, job_id=netherlands.id, score=85),
+            Application(user_id=user.id, job_id=netherlands.id, status="applied"),
+        ])
+        await session.commit()
+
+    monkeypatch.setattr(jobs_api, "async_session", factory)
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/api/jobs",
+            "headers": [],
+            "query_string": b"",
+            "session": {"user_id": 1},
+        }
+    )
+
+    default_feed = await _get_jobs(request, min_score=70)
+    assert [job["country"] for job in default_feed["jobs"]] == ["de"]
+
+    explicit_nl = await _get_jobs(request, min_score=70, country="nl")
+    assert [job["country"] for job in explicit_nl["jobs"]] == ["nl"]
+
+    applied_tab = await _get_jobs(request, status="applied")
+    assert [job["country"] for job in applied_tab["jobs"]] == ["nl"]
+
+    await engine.dispose()
+
+
+def test_wttj_and_watchlist_preserve_target_country_code():
+    from app.sources.watchlist import WatchlistSource
+    from app.sources.wttj import _location
+
+    hit = {
+        "offices": [
+            {"city": "Lisbon", "country_code": "PT"},
+            {"city": "Berlin", "country_code": "DE"},
+        ]
+    }
+    assert _location(hit, {"de"}) == ("Berlin, DE", "de")
+
+    raw = WatchlistSource()._parse_adzuna(
+        {
+            "id": "123",
+            "title": "Head of Supply Chain",
+            "company": {"display_name": "Siemens"},
+            "location": {"display_name": "Munich", "area": ["Deutschland", "Bayern"]},
+            "redirect_url": "https://example.com/job/123",
+        },
+        "Siemens",
+        "de",
+    )
+    assert raw is not None
+    assert raw.country == "DE"
+
+
+@pytest.mark.asyncio
+async def test_jooble_pauses_immediately_on_429_without_repeating_remaining_queries(monkeypatch):
+    from app.config import settings
+    from app.sources.base import SearchParams
+    from app.sources.jooble import JoobleSource
+
+    calls = 0
+
+    class _Resp:
+        status = 429
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_exc):
+            return False
+
+        async def text(self):
+            return '{"statusCode":429,"message":"Daily request limit exceeded"}'
+
+    class _Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_exc):
+            return False
+
+        def post(self, *_args, **_kwargs):
+            nonlocal calls
+            calls += 1
+            return _Resp()
+
+    monkeypatch.setattr(settings, "jooble_api_key", "test-jooble-key")
+    monkeypatch.setattr(JoobleSource, "_auth_failed", False)
+    monkeypatch.setattr(JoobleSource, "_quota_paused_until", None)
+    monkeypatch.setattr("app.sources.jooble.aiohttp.ClientSession", lambda: _Session())
+
+    source = JoobleSource()
+    params = SearchParams(
+        queries=["Director Supply Chain", "Head of Procurement", "Head of Operations"],
+        countries=["de"],
+        locations=[],
+    )
+    first_run = await source.search(params)
+    second_run = await source.search(params)
+
+    assert first_run == []
+    assert second_run == []
+    assert calls == 1
+    assert JoobleSource._quota_paused_until is not None
+    JoobleSource._quota_paused_until = None

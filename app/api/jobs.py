@@ -176,7 +176,7 @@ async def get_jobs(
         # An explicit country selection also acts as a temporary override for
         # the user's hidden-country defaults, so a hidden country is never
         # inaccessible.
-        explicit_country_filter = False
+        explicit_country_filter = region in {"saxony", "germany", "dach", "europe", "cee"}
         if countries:
             codes = [c.strip().lower() for c in countries.split(",") if c.strip()]
             if codes:
@@ -185,6 +185,25 @@ async def get_jobs(
         elif country:
             filters.append(Job.country.ilike(country))
             explicit_country_filter = True
+
+        # Scope the default feed (All Jobs / Inbox) to the user's active
+        # preferred_countries so historical scores from previously enabled
+        # markets do not leak in. Explicit country filters and application
+        # history tabs (Applied / Rejected / Saved) still show all countries.
+        if (
+            is_default_feed
+            and not explicit_country_filter
+            and user
+            and user.profile
+            and user.profile.preferred_countries
+        ):
+            preferred_countries = [
+                code.strip().lower()
+                for code in user.profile.preferred_countries
+                if isinstance(code, str) and re.fullmatch(r"[a-z]{2}", code.strip().lower())
+            ]
+            if preferred_countries:
+                filters.append(func.lower(Job.country).in_(preferred_countries))
 
         hidden_countries: list[str] = []
         if (
