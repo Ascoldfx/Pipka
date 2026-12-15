@@ -11,6 +11,10 @@ async def main():
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
         level=getattr(logging, settings.log_level),
     )
+    # Prevent httpx/httpcore from logging full request URLs (such as Telegram
+    # Bot API polling endpoints that embed the bot token in the URL path).
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     logger = logging.getLogger(__name__)
 
     # Run DB migrations sequentially at startup to prevent race conditions/lock timeouts
