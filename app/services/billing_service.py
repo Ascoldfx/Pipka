@@ -151,21 +151,49 @@ async def create_checkout_invoice(
     return tx, payment_url
 
 
-def verify_cryptomus_signature(raw_body: bytes, header_sign: str) -> bool:
-    """Verify Cryptomus webhook MD5 signature."""
+def _md5_b64_signature(serialized: str, key: str) -> str:
+    encoded = base64.b64encode(serialized.encode("utf-8")).decode("utf-8")
+    return hashlib.md5((encoded + key).encode("utf-8")).hexdigest()
+
+
+def verify_cryptomus_signature(raw_body: bytes, header_sign: str = "") -> bool:
+    """Verify Cryptomus webhook MD5 signature (body ``sign`` field or header)."""
     if not settings.cryptomus_payment_key:
         return False
     try:
-        encoded = base64.b64encode(raw_body).decode("utf-8")
-        computed_sign = hashlib.md5((encoded + settings.cryptomus_payment_key).encode("utf-8")).hexdigest()
-        return hmac.compare_digest(computed_sign, header_sign)
+        parsed = json.loads(raw_body.decode("utf-8"))
+        if not isinstance(parsed, dict):
+            return False
+        body_sign = parsed.get("sign")
+        if isinstance(body_sign, str) and body_sign:
+            unsigned = {k: v for k, v in parsed.items() if k != "sign"}
+            compact = json.dumps(unsigned, separators=(",", ":"), ensure_ascii=False)
+            # Cryptomus PHP json_encode(..., JSON_UNESCAPED_UNICODE) escapes "/".
+            escaped_slashes = compact.replace("/", "\\/")
+            expected_escaped = _md5_b64_signature(escaped_slashes, settings.cryptomus_payment_key)
+            expected_plain = _md5_b64_signature(compact, settings.cryptomus_payment_key)
+            return hmac.compare_digest(expected_escaped, body_sign) or hmac.compare_digest(
+                expected_plain, body_sign
+            )
+        if header_sign:
+            encoded = base64.b64encode(raw_body).decode("utf-8")
+            computed_sign = hashlib.md5(
+                (encoded + settings.cryptomus_payment_key).encode("utf-8")
+            ).hexdigest()
+            return hmac.compare_digest(computed_sign, header_sign)
+        return False
     except Exception as e:
         logger.error("Signature verification error: %s", e)
         return False
 
 
 async def fulfill_payment_transaction(
-    tx_id: str, provider_tx_id: str | None, session: AsyncSession
+    tx_id: str,
+    provider_tx_id: str | None,
+    session: AsyncSession,
+    *,
+    paid_amount_usd: float | None = None,
+    paid_currency: str | None = None,
 ) -> bool:
     """Fulfill a successful transaction by adding credits to the user account."""
     result = await session.execute(
@@ -184,6 +212,27 @@ async def fulfill_payment_transaction(
     if tx.provider_tx_id:
         if not provider_tx_id or not hmac.compare_digest(tx.provider_tx_id, provider_tx_id):
             logger.warning("Payment provider transaction mismatch for order %s", tx_id)
+            return False
+
+    if paid_currency is not None and paid_currency.strip().upper() != "USD":
+        logger.warning(
+            "Payment currency mismatch for order %s: got %r, expected USD",
+            tx_id,
+            paid_currency,
+        )
+        return False
+
+    if paid_amount_usd is not None:
+        import math
+
+        expected_usd = float(tx.amount_usd or 0.0)
+        if not math.isfinite(paid_amount_usd) or paid_amount_usd + 1e-6 < expected_usd:
+            logger.warning(
+                "Payment amount underpaid for order %s: paid=%r expected=%.2f",
+                tx_id,
+                paid_amount_usd,
+                expected_usd,
+            )
             return False
 
     tx.status = "paid"

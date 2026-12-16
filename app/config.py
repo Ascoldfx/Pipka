@@ -149,16 +149,12 @@ class Settings(BaseSettings):
     backfill_min_previous_score: int = 60
     score_cache_hours: int = 168  # 7 days
 
-    # Dashboard Authentication (legacy Basic Auth — kept for backward compat)
-    dashboard_username: str = ""
-    dashboard_password: str = ""
-    guest_username: str = ""
-    guest_password: str = ""
-
-    # Google OAuth
+    # Google OAuth & Session cookies
     google_client_id: str = ""
     google_client_secret: str = ""
     session_secret: str  # signs session cookies — REQUIRED, must be set in .env
+    session_cookie_secure: bool = True
+    max_concurrent_resume_parsers: int = 2
 
     # Admin emails (comma-separated) — these Google accounts get admin role
     admin_emails: str = ""

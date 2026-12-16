@@ -97,3 +97,40 @@ async def test_inactive_google_user_stays_revoked(session_factory, monkeypatch):
             await get_or_create_google_user(
                 "revoked-sub", "revoked@example.com", "Revoked", None, session
             )
+
+
+@pytest.mark.asyncio
+async def test_public_web_registration_still_blocks_unlisted_telegram_users(
+    session_factory, monkeypatch
+):
+    monkeypatch.setattr(settings, "allow_public_registration", True)
+    monkeypatch.setattr(settings, "allowed_telegram_ids", "143204964")
+
+    async with session_factory() as session:
+        with pytest.raises(UserAccessDenied, match="Registration is closed"):
+            await get_or_create_user(999999, "Stranger", session)
+
+        owner = await get_or_create_user(143204964, "Owner", session)
+        await session.commit()
+
+    assert owner.telegram_id == 143204964
+
+
+@pytest.mark.asyncio
+async def test_google_login_links_existing_email_case_insensitively(
+    session_factory, monkeypatch
+):
+    monkeypatch.setattr(settings, "allow_public_registration", True)
+    async with session_factory() as session:
+        existing = User(email="Client@Example.COM", name="Existing", is_active=True)
+        session.add(existing)
+        await session.commit()
+        existing_id = existing.id
+
+    async with session_factory() as session:
+        linked = await get_or_create_google_user(
+            "google-sub-1", "client@example.com", "Existing", None, session
+        )
+
+    assert linked.id == existing_id
+    assert linked.google_sub == "google-sub-1"

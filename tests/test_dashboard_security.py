@@ -71,3 +71,12 @@ def test_admin_profile_ui_uses_only_server_truncated_resume_preview() -> None:
 
     assert "p.resume_preview || 'No resume text'" in dashboard
     assert "p.resume_text && p.resume_text.length" not in dashboard
+
+
+def test_countries_filter_escapes_code_and_name_and_skips_guest_boot_fetches() -> None:
+    dashboard = (ROOT / "app/static/dashboard.html").read_text()
+
+    assert 'value="${attr(code)}"' in dashboard
+    assert "<span>${esc(name)}</span>" in dashboard
+    assert "if (S.role === 'admin') loadScanStatus();" in dashboard
+    assert "Error: ${esc(e.message)}" in dashboard

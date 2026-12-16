@@ -1545,8 +1545,8 @@ function renderLangPicker(){
     const pill=document.createElement('div');
     pill.className='lp-pill has-level';
     pill.dataset.code=code;
-    const dropId='lpdrop-'+code;
-    pill.innerHTML=`${LANG_NAMES[code]||code}<span class="lp-lvl">· ${lvlObj.label}</span><span class="lp-arrow">▾</span>`+
+    const dropId='lpdrop-'+attr(code);
+    pill.innerHTML=`${esc(LANG_NAMES[code]||code)}<span class="lp-lvl">· ${esc(lvlObj.label)}</span><span class="lp-arrow">▾</span>`+
       `<div class="lp-drop" id="${dropId}">`+
       LANG_LEVELS.map(l=>`<div class="lp-di${lvlKey===l.key?' active':''}" data-action="set-language-level" data-language-code="${attr(code)}" data-language-level="${attr(l.key)}">`+
         `<span>${l.label}</span><span class="lp-di-sub">${l.sub}</span><span class="lp-di-chk">✓</span></div>`).join('')+
@@ -1918,10 +1918,13 @@ document.addEventListener('click', (e) => {
 
 async function loadCountries() {
   try {
-    const data = await (await fetch('/api/countries',{cache:'no-store'})).json();
+    const resp = await fetch('/api/countries',{cache:'no-store'});
+    if (!resp.ok) return;
+    const data = await resp.json();
     $('ms-list').innerHTML = data.map(c => {
-      const name = COUNTRY_NAMES[c.code] || c.code.toUpperCase();
-      return `<label class="ms-item"><input type="checkbox" value="${c.code}" data-change-action="country-toggle"><span>${name}</span><span class="ms-cnt">${c.count}</span></label>`;
+      const code = String(c.code || '');
+      const name = COUNTRY_NAMES[code] || code.toUpperCase();
+      return `<label class="ms-item"><input type="checkbox" value="${attr(code)}" data-change-action="country-toggle"><span>${esc(name)}</span><span class="ms-cnt">${Number(c.count || 0)}</span></label>`;
     }).join('');
   } catch(e) { console.error('loadCountries:', e); }
 }
@@ -2042,10 +2045,10 @@ async function loadJobs(){
     let rows='';
     for(let i=0;i<data.jobs.length;i++){
       try{ rows+=jobRow(data.jobs[i]); }
-      catch(err){ console.error('jobRow crash at index',i,'job:',data.jobs[i],'error:',err); rows+=`<tr><td colspan="6" style="color:red">Row ${i} error: ${err.message} (job id=${data.jobs[i]?.id})</td></tr>`; }
+      catch(err){ console.error('jobRow crash at index',i,'job:',data.jobs[i],'error:',err); rows+=`<tr><td colspan="6" style="color:red">Row ${i} error: ${esc(err.message)} (job id=${esc(data.jobs[i]?.id)})</td></tr>`; }
     }
     tbody.innerHTML=rows;
-  }catch(e){tbody.innerHTML=`<tr><td colspan="6" class="loading">Error: ${e.message}</td></tr>`;console.error('loadJobs error:',e)}
+  }catch(e){tbody.innerHTML=`<tr><td colspan="6" class="loading">Error: ${esc(e.message)}</td></tr>`;console.error('loadJobs error:',e)}
 }
 
 function sourceCell(j) {
@@ -2550,7 +2553,7 @@ async function loadOpsOverview(force=false){
     }
 
     const scanStatus = d.scan.running ? 'running' : (d.scan.last_status || 'unknown');
-    $('ops-scan-pill').outerHTML = `<span id="ops-scan-pill" class="pill ${scanStatus === 'success' ? 'success' : scanStatus === 'error' ? 'error' : scanStatus === 'running' ? 'running' : 'warning'}">${scanStatus}</span>`;
+    $('ops-scan-pill').outerHTML = `<span id="ops-scan-pill" class="pill ${scanStatus === 'success' ? 'success' : scanStatus === 'error' ? 'error' : scanStatus === 'running' ? 'running' : 'warning'}">${esc(scanStatus)}</span>`;
     scan.innerHTML = `
       <div class="scan-grid">
         <div class="scan-stat"><span class="label">Последний скан</span><span class="value">${fmtDateTime(d.scan.last_at)}</span><span style="font-size:11px;color:var(--muted);margin-top:2px;display:block">${fmtRelative(d.scan.last_at)}</span></div>
@@ -3057,13 +3060,16 @@ async function initApp() {
   if ($('theme-toggle')) $('theme-toggle').textContent = isDarkNow ? '☀️' : '🌙';
 
   applyLang();
-  loadCountries(); loadStats(); loadJobs(); loadScanStatus();
-  setInterval(()=>{
-    loadStats();
-    loadScanStatus();
-    if(S.activeTab === 'ops' && S.role === 'admin') loadOpsOverview(true);
-    else if(S.activeTab !== 'settings') loadJobs();
-  },300000);
+  if (S.authenticated) {
+    loadCountries(); loadStats(); loadJobs();
+    if (S.role === 'admin') loadScanStatus();
+    setInterval(()=>{
+      loadStats();
+      if (S.role === 'admin') loadScanStatus();
+      if(S.activeTab === 'ops' && S.role === 'admin') loadOpsOverview(true);
+      else if(S.activeTab !== 'settings') loadJobs();
+    },300000);
+  }
 }
 initApp();
 </script>

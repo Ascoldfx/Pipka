@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import sys
+import weakref
 from pathlib import Path
 from typing import Annotated
 
@@ -15,6 +16,7 @@ from sqlalchemy import select
 
 from app.api._helpers import VALID_WORK_MODES, get_user
 from app.api.stats import invalidate_stats_cache
+from app.config import settings
 from app.database import async_session
 from app.models.user import UserProfile
 from app.scoring.matcher import SUPPORTED_UI_LANGUAGES, normalise_ui_language, resolve_user_language
@@ -52,6 +54,22 @@ class ResumeParseError(ValueError):
     """The isolated parser rejected or could not decode the uploaded file."""
 
 
+_PARSE_SEMAPHORES: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[int, asyncio.Semaphore]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _get_resume_parse_semaphore() -> asyncio.Semaphore:
+    """Return a loop-local semaphore capping concurrent 768 MB parser workers."""
+    loop = asyncio.get_running_loop()
+    cap = max(1, int(settings.max_concurrent_resume_parsers or 1))
+    cached = _PARSE_SEMAPHORES.get(loop)
+    if cached is None or cached[0] != cap:
+        cached = (cap, asyncio.Semaphore(cap))
+        _PARSE_SEMAPHORES[loop] = cached
+    return cached[1]
+
+
 async def _parse_resume_isolated(kind: str, content: bytes) -> str:
     """Run the PDF/DOCX parser without passing application secrets to it."""
     parser_env = {
@@ -60,27 +78,28 @@ async def _parse_resume_isolated(kind: str, content: bytes) -> str:
         "LC_ALL": "C.UTF-8",
         "PYTHONUNBUFFERED": "1",
     }
-    process = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-m",
-        "app.services.resume_parser",
-        kind,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        cwd=PROJECT_ROOT,
-        env=parser_env,
-        start_new_session=True,
-    )
-    try:
-        stdout, stderr = await asyncio.wait_for(
-            process.communicate(content),
-            timeout=RESUME_PARSE_TIMEOUT_SECONDS,
+    async with _get_resume_parse_semaphore():
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "app.services.resume_parser",
+            kind,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=PROJECT_ROOT,
+            env=parser_env,
+            start_new_session=True,
         )
-    except TimeoutError:
-        process.kill()
-        await process.communicate()
-        raise
+        try:
+            stdout, stderr = await asyncio.wait_for(
+                process.communicate(content),
+                timeout=RESUME_PARSE_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            process.kill()
+            await process.communicate()
+            raise
 
     if process.returncode != 0:
         error = stderr.decode("utf-8", errors="replace").strip()[:500]

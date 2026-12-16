@@ -137,3 +137,22 @@ def test_sentry_scrubber_is_case_insensitive_and_redacts_secret_shapes() -> None
     assert scrubbed["nested"]["Google-Client-Secret"] == "[redacted]"
     assert "person@example.com" not in scrubbed["nested"]["message"]
     assert "123456789:" not in scrubbed["nested"]["message"]
+
+
+def test_session_and_csrf_cookies_enforce_secure_flag() -> None:
+    client = TestClient(app, base_url="https://localhost")
+
+    response = client.get("/api/me")
+    set_cookies = response.headers.get_list("set-cookie")
+
+    assert response.status_code == 200
+    assert any("pipka_session=" in header and "secure" in header.lower() for header in set_cookies)
+    assert any("csrf_token=" in header and "secure" in header.lower() for header in set_cookies)
+
+
+def test_jobs_countries_and_scan_status_require_authentication() -> None:
+    client = TestClient(app, base_url="https://localhost")
+
+    assert client.get("/api/jobs").status_code == 401
+    assert client.get("/api/countries").status_code == 401
+    assert client.get("/api/scan/status").status_code == 401

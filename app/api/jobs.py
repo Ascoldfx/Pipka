@@ -74,6 +74,9 @@ async def get_countries(request: Request):
     duplicate dropdown entries on the frontend.
     """
     async with async_session() as session:
+        user = await get_user(request, session)
+        if not user:
+            raise HTTPException(status_code=401, detail="Login required")
         code = func.lower(Job.country)
         result = await session.execute(
             select(code.label("code"), func.count(Job.id).label("cnt"))
@@ -106,7 +109,9 @@ async def get_jobs(
 ):
     async with async_session() as session:
         user = await get_user(request, session)
-        user_id = user.id if user else None
+        if not user:
+            raise HTTPException(status_code=401, detail="Login required")
+        user_id = user.id
 
         is_postgres = session.get_bind().dialect.name == "postgresql"
         if user_id:

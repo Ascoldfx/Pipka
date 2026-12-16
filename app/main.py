@@ -219,7 +219,7 @@ class CSRFMiddleware(BaseHTTPMiddleware):
                 max_age=30 * 24 * 3600,
                 httponly=False,
                 samesite="lax",
-                secure=True,
+                secure=settings.session_cookie_secure,
                 path="/",
             )
 
@@ -406,7 +406,7 @@ app.add_middleware(
     session_cookie="pipka_session",
     max_age=30 * 24 * 3600,
     same_site="lax",
-    https_only=False,
+    https_only=settings.session_cookie_secure,
 )
 # Body-size cap runs before the session and route layers parse request data.
 app.add_middleware(MaxBodySizeMiddleware)

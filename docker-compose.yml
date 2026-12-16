@@ -8,6 +8,9 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: "${APP_MEM_LIMIT:-2048m}"
+    memswap_limit: "${APP_MEM_LIMIT:-2048m}"
+    pids_limit: 256
     shm_size: "256m"
     env_file: .env
     ports:
@@ -31,6 +34,10 @@ services:
 
   db:
     image: pgvector/pgvector:pg16
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: "${DB_MEM_LIMIT:-1536m}"
+    pids_limit: 256
     environment:
       POSTGRES_USER: pipka
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}

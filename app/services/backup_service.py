@@ -72,6 +72,10 @@ async def run_backup() -> str:
 def _create_local_backup() -> Path:
     """Create one atomic local dump outside the event loop."""
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(BACKUP_DIR, 0o700)
+    except OSError:
+        pass
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     backup_path = BACKUP_DIR / f"pipka_{timestamp}.sql.gz"
     temporary_path = Path(f"{backup_path}.tmp")
@@ -105,8 +109,14 @@ def _create_local_backup() -> Path:
         raise RuntimeError(f"pg_dump failed (exit {result.returncode}): {err}")
 
     try:
-        with gzip.open(temporary_path, "wb") as gz:
+        fd = os.open(temporary_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as raw_file, gzip.GzipFile(
+            filename=backup_path.stem,
+            mode="wb",
+            fileobj=raw_file,
+        ) as gz:
             gz.write(result.stdout)
+        os.chmod(temporary_path, 0o600)
         temporary_path.replace(backup_path)
     finally:
         temporary_path.unlink(missing_ok=True)

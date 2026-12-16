@@ -347,21 +347,23 @@ async def check_url(url: str, client: httpx.AsyncClient) -> tuple[str, bool, boo
         # we just can't see it). Don't mark it closed.
         return "active", False, False
     if status == 405:
-        # Method Not Allowed → fall back to GET, but only one round to avoid
-        # hammering. Treat unknown as active rather than bogus-closing it.
+        # Method Not Allowed → fall back to streamed GET headers only so a
+        # hostile server cannot stream gigabytes into RAM within the timeout.
         try:
-            resp = await client.get(url, follow_redirects=False)
+            async with client.stream("GET", url, follow_redirects=False) as get_resp:
+                get_status = get_resp.status_code
+                get_location = get_resp.headers.get("location")
         except httpx.RequestError:
             return "unreachable", True, False
-        if 200 <= resp.status_code < 300:
+        if 200 <= get_status < 300:
             if await _soft_404_body_check(url, host, client):
                 return "closed", False, True
             return "active", False, False
-        if resp.status_code in (404, 410):
+        if get_status in (404, 410):
             return "closed", False, False
-        if 300 <= resp.status_code < 400:
-            return _classify_redirect(resp.headers.get("location")), False, False
-        if resp.status_code >= 500:
+        if 300 <= get_status < 400:
+            return _classify_redirect(get_location), False, False
+        if get_status >= 500:
             return "unreachable", True, False
         return "active", False, False
     if status >= 500:

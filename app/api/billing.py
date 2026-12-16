@@ -144,15 +144,30 @@ async def crypto_webhook(
     order_id = payload.get("order_id")
     payment_status = payload.get("status")
     provider_tx_id = payload.get("uuid")
+    currency = payload.get("currency")
+    raw_paid_amount = payload.get("payment_amount_usd")
+    if raw_paid_amount in (None, ""):
+        raw_paid_amount = payload.get("amount")
 
-    if not order_id:
-        raise HTTPException(status_code=400, detail="Missing order_id")
+    if not order_id or not provider_tx_id:
+        raise HTTPException(status_code=400, detail="Missing order_id or provider uuid")
 
     if payment_status in ("paid", "paid_over"):
-        success = await fulfill_payment_transaction(order_id, provider_tx_id, session)
+        try:
+            paid_amount_usd = float(raw_paid_amount)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Invalid payment amount") from None
+
+        success = await fulfill_payment_transaction(
+            order_id,
+            str(provider_tx_id),
+            session,
+            paid_amount_usd=paid_amount_usd,
+            paid_currency=str(currency) if currency is not None else "USD",
+        )
         if success:
             return {"status": "ok", "message": "Transaction fulfilled"}
-        raise HTTPException(status_code=404, detail="Transaction not found")
+        raise HTTPException(status_code=400, detail="Transaction verification failed")
 
     return {"status": "ignored", "message": f"Payment status is {payment_status}"}
 

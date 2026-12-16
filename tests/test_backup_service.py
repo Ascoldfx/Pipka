@@ -52,6 +52,8 @@ async def test_backup_is_written_atomically_off_the_event_loop(tmp_path, monkeyp
 
     assert result.exists()
     assert not list(tmp_path.glob("*.tmp"))
+    assert (result.stat().st_mode & 0o777) == 0o600
+    assert (tmp_path.stat().st_mode & 0o777) == 0o700
     with gzip.open(result, "rb") as stream:
         assert b"CREATE TABLE jobs" in stream.read()
 

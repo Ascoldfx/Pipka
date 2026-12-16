@@ -45,7 +45,8 @@ async def trigger_scan(request: Request):
 
 
 @router.get("/api/scan/status")
-async def scan_status():
+async def scan_status(request: Request):
+    await require_admin_async(request)
     from app.services.scheduler_service import scheduler
 
     bg_job = scheduler.get_job("background_scan")

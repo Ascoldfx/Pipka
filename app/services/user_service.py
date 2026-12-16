@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -33,11 +33,10 @@ async def get_or_create_user(telegram_id: int, name: str | None, session: AsyncS
     user = result.scalar_one_or_none()
     if user is not None and not user.is_active:
         raise UserAccessDenied("Account is inactive")
+    # Telegram bot is owner-only regardless of web ALLOW_PUBLIC_REGISTRATION.
+    if telegram_id not in _allowed_telegram_ids():
+        raise UserAccessDenied("Registration is closed")
     if user is None:
-        from app.config import settings
-
-        if not settings.allow_public_registration and telegram_id not in _allowed_telegram_ids():
-            raise UserAccessDenied("Registration is closed")
         user = User(telegram_id=telegram_id, name=name)
         session.add(user)
         await session.flush()
@@ -50,16 +49,21 @@ async def get_or_create_google_user(
     """Find user by google_sub or email, or create a new one."""
     from app.config import settings
 
+    clean_email = email.strip()
+    normalised_email = clean_email.casefold()
+
     # 1) Try by google_sub
     result = await session.execute(
         select(User).options(selectinload(User.profile)).where(User.google_sub == google_sub)
     )
     user = result.scalar_one_or_none()
 
-    # 2) Try by email (may exist from Telegram with same email)
+    # 2) Try by email case-insensitively (may exist from Telegram with same email)
     if user is None:
         result = await session.execute(
-            select(User).options(selectinload(User.profile)).where(User.email == email)
+            select(User)
+            .options(selectinload(User.profile))
+            .where(func.lower(User.email) == normalised_email)
         )
         user = result.scalar_one_or_none()
         if user:
@@ -72,7 +76,6 @@ async def get_or_create_google_user(
 
     # 3) Create new user only when registration policy permits it.
     if user is None:
-        normalised_email = email.casefold()
         invited_emails = _csv_values(settings.allowed_user_emails)
         if (
             not settings.allow_public_registration
@@ -83,7 +86,7 @@ async def get_or_create_google_user(
         role = "admin" if normalised_email in admin_emails else "user"
         user = User(
             google_sub=google_sub,
-            email=email,
+            email=clean_email,
             name=name,
             avatar_url=avatar_url,
             role=role,
