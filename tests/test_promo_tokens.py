@@ -33,7 +33,7 @@ def test_new_user_default_language_is_english() -> None:
 
     dashboard = (ROOT / "app/static/dashboard.html").read_text()
     assert "return 'en';" in dashboard
-    assert '<option value="en" selected>🇬🇧 EN</option>' in dashboard
+    assert '<option value="en" selected>EN</option>' in dashboard
 
 
 def test_dark_mode_has_single_toggle_and_no_body_variable_shadowing() -> None:

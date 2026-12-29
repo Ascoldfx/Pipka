@@ -5,6 +5,11 @@ document.addEventListener('click', event => {
 
   const action = target.dataset.action;
   if (action === 'toggle-theme') (window.toggleTheme || (typeof toggleTheme !== 'undefined' ? toggleTheme : null))?.();
+  else if (action === 'brand-home') {
+    if (window.S && window.S.authenticated) {
+      (window.switchTab || (typeof switchTab !== 'undefined' ? switchTab : null))?.('jobs');
+    }
+  }
   else if (action === 'trigger-scan') (window.triggerScan || (typeof triggerScan !== 'undefined' ? triggerScan : null))?.();
   else if (action === 'toggle-login') (window.toggleLogin || (typeof toggleLogin !== 'undefined' ? toggleLogin : null))?.();
   else if (action === 'dismiss-telegram-banner') {
@@ -12,6 +17,12 @@ document.addEventListener('click', event => {
     if (banner) banner.style.display = 'none';
   }
   else if (action === 'switch-tab') (window.switchTab || (typeof switchTab !== 'undefined' ? switchTab : null))?.(target.dataset.tab);
+  else if (action === 'reset-filters') (window.resetJobFilters || (typeof resetJobFilters !== 'undefined' ? resetJobFilters : null))?.();
+  else if (action === 'close-drawer') (window.closeInspectorDrawer || (typeof closeInspectorDrawer !== 'undefined' ? closeInspectorDrawer : null))?.();
+  else if (action === 'drawer-prev-job') (window.stepInspectorJob || (typeof stepInspectorJob !== 'undefined' ? stepInspectorJob : null))?.(-1);
+  else if (action === 'drawer-next-job') (window.stepInspectorJob || (typeof stepInspectorJob !== 'undefined' ? stepInspectorJob : null))?.(1);
+  else if (action === 'drawer-deep-analyze') (window.runDeepAnalysis || (typeof runDeepAnalysis !== 'undefined' ? runDeepAnalysis : null))?.();
+  else if (action === 'drawer-job-action') (window.drawerJobAction || (typeof drawerJobAction !== 'undefined' ? drawerJobAction : null))?.(target.dataset.jobAction, target);
   else if (action === 'toggle-country-drop') (window.toggleCountryDrop || (typeof toggleCountryDrop !== 'undefined' ? toggleCountryDrop : null))?.(event);
   else if (action === 'country-all') (window.msAll || (typeof msAll !== 'undefined' ? msAll : null))?.(event);
   else if (action === 'country-none') (window.msNone || (typeof msNone !== 'undefined' ? msNone : null))?.(event);

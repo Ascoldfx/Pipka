@@ -80,3 +80,23 @@ def test_countries_filter_escapes_code_and_name_and_skips_guest_boot_fetches() -
     assert "<span>${esc(name)}</span>" in dashboard
     assert "if (S.role === 'admin') loadScanStatus();" in dashboard
     assert "Error: ${esc(e.message)}" in dashboard
+
+
+def test_redesign_uses_linked_stylesheet_color_scheme_and_escaped_inspector_drawer() -> None:
+    dashboard = (ROOT / "app/static/dashboard.html").read_text()
+    styles_css = (ROOT / "app/static/css/styles.css").read_text()
+    events_js = (ROOT / "app/static/js/events.js").read_text()
+
+    assert '<meta name="color-scheme" content="light dark">' in dashboard
+    assert '<link rel="stylesheet" href="/static/css/styles.css?v=3.0.0">' in dashboard
+    assert "<style>" not in dashboard
+    assert "font-variant-numeric: tabular-nums;" in styles_css
+    assert 'id="inspector-drawer"' in dashboard
+    assert '<div class="job-verdict">${esc(verdictLine)}</div>' in dashboard
+    assert "li.textContent =" in dashboard
+    assert "p.textContent = line;" in dashboard
+    assert 'id="hidden-countries-disclosure"' in dashboard
+    assert "action === 'close-drawer'" in events_js
+    assert "action === 'drawer-deep-analyze'" in events_js
+    assert "action === 'reset-filters'" in events_js
+
