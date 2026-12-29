@@ -538,9 +538,10 @@ async def _score_and_notify(bot_app, user: User, all_jobs: list[Job], session):
 def _backfill_score_fn():
     """Return the appropriate scoring function for backfill.
 
-    Gemini 3.6 Flash is preferred while its circuit breaker is closed. Once
-    its daily quota is spent (or Google reports quota exhaustion), NVIDIA is
-    the automatic batch fallback. NVIDIA's own retry policy is bounded, so a
+    Gemini scoring pool (gemini-3.5-flash-lite first, 3.6/3.8/3-flash-preview
+    as fallbacks) is preferred while at least one model is ready. Once the
+    daily quota is spent (or Google reports quota exhaustion), NVIDIA is the
+    automatic batch fallback. NVIDIA's own retry policy is bounded, so a
     provider failure cannot create an endless retry queue.
     """
     if settings.gemini_api_key:
@@ -548,8 +549,12 @@ def _backfill_score_fn():
             is_gemini_available,
             score_jobs_gemini,
         )
+        from app.scoring.profile_hash import gemini_scoring_pool  # noqa: PLC0415
         if is_gemini_available():
-            logger.debug("Backfill scorer: Gemini batch scoring (%s)", settings.gemini_scoring_model)
+            logger.debug(
+                "Backfill scorer: Gemini batch scoring (pool=%s)",
+                ",".join(m for m, _ in gemini_scoring_pool()),
+            )
             return score_jobs_gemini
 
     logger.debug("Backfill scorer: using NVIDIA (%s)", settings.nvidia_model)

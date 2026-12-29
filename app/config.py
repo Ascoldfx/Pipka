@@ -10,11 +10,12 @@ class Settings(BaseSettings):
     adzuna_app_key: str
 
     # Google Gemini (optional).
-    # Gemini 3.6 Flash is reserved for batch scoring. Its free-tier RPD is
-    # small, so detailed on-demand analysis is disabled by default rather than
-    # competing with fresh vacancy scoring.
+    # Gemini 3.5 Flash Lite handles routine batch scoring because it has the
+    # largest free-tier quota (15 RPM, ~500 RPD in AI Studio). Detailed
+    # on-demand analysis stays on 3.6 Flash and is disabled by default so it
+    # does not compete with fresh vacancy scoring.
     gemini_api_key: str = ""
-    gemini_scoring_model: str = "gemini-3.6-flash"
+    gemini_scoring_model: str = "gemini-3.5-flash-lite"
     gemini_analysis_model: str = "gemini-3.6-flash"
     gemini_scoring_max_output_tokens: int = 12000
     gemini_analysis_max_output_tokens: int = 4096
@@ -29,10 +30,12 @@ class Settings(BaseSettings):
     # Calibration check 07.11.2026 on 8 jobs scored by 3.6 (85…12): 3.8 Flash
     # and 3.5 Flash Lite keep the ranking but score 7-24 points lower at the
     # top; 2.5 Flash was erratic (58 -> 89, 82 -> 40) and 2.5 Flash Lite
-    # compressed the scale to <=70, so the 2.5 family is excluded. 3.6 stays
-    # first because all historical scores are calibrated on it.
+    # compressed the scale to <=70, so the 2.5 family is excluded.
+    # 30.12.2026: moved gemini-3.5-flash-lite first for routine batch scoring
+    # (cap 450/day inside ~500 RPD free-tier pool) to stop exhausting the three
+    # 20-RPD models (3.6 / 3.8 / 3-flash-preview), which remain as fallbacks.
     gemini_scoring_models: str = (
-        "gemini-3.6-flash:20,gemini-3.8-flash:20,gemini-3-flash-preview:20,gemini-3.5-flash-lite:50"
+        "gemini-3.5-flash-lite:450,gemini-3.6-flash:20,gemini-3.8-flash:20,gemini-3-flash-preview:20"
     )
     gemini_detailed_analysis_enabled: bool = False
 
