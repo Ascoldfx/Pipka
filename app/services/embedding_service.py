@@ -408,3 +408,122 @@ async def semantic_job_ids_for_profile(
         {"user_id": user_id, "limit": limit or settings.semantic_search_limit},
     )
     return [int(row[0]) for row in result.fetchall()]
+
+
+async def ensure_pre_scoring_embeddings(
+    session: AsyncSession,
+    user: User,
+    profile_hash: str | None,
+    candidates: list[Job],
+    *,
+    max_jobs: int = 20,
+) -> int:
+    """Embed the user's profile and pre-filtered candidate vacancies BEFORE AI scoring.
+
+    Eliminates the chicken-and-egg deadlock where ``_semantic_priority_filter``
+    saw ``NULL`` embeddings on all fresh unscored jobs because the background
+    indexer only embedded vacancies after they reached ``score >= 60``.
+    """
+    if not _enabled(session) or not candidates or user.profile is None:
+        return 0
+    if _embed_lock.locked():
+        return 0
+
+    profile = user.profile
+    current_hash = profile_hash or compute_profile_hash(profile)
+    embedded_count = 0
+
+    async with _embed_lock:
+        try:
+            row = await session.execute(
+                text(
+                    "SELECT embedding_profile_hash FROM user_profiles"
+                    " WHERE id = :pid AND embedding IS NOT NULL"
+                ),
+                {"pid": profile.id},
+            )
+            existing_hash = row.scalar_one_or_none()
+            await session.commit()
+
+            if existing_hash != current_hash:
+                prof_vec = await embed_text(
+                    build_profile_embedding_text(profile), task_type="retrieval_query"
+                )
+                await session.execute(
+                    text(
+                        """
+                        UPDATE user_profiles
+                        SET embedding = CAST(:embedding AS vector),
+                            embedding_model = :model,
+                            embedding_updated_at = :updated_at,
+                            embedding_profile_hash = :profile_hash
+                        WHERE id = :profile_id
+                        """
+                    ),
+                    {
+                        "profile_id": profile.id,
+                        "embedding": _vector_literal(prof_vec),
+                        "model": _active_embedding_model_label(),
+                        "updated_at": datetime.now(),
+                        "profile_hash": current_hash,
+                    },
+                )
+                await session.commit()
+
+            candidate_ids = [j.id for j in candidates if j.id is not None]
+            if not candidate_ids or max_jobs <= 0:
+                return 0
+
+            missing_rows = await session.execute(
+                text(
+                    "SELECT id FROM jobs"
+                    " WHERE id = ANY(:ids) AND embedding IS NULL"
+                ),
+                {"ids": candidate_ids},
+            )
+            missing_ids = {int(r[0]) for r in missing_rows.fetchall()}
+            await session.commit()
+
+            if not missing_ids:
+                return 0
+
+            model_label = _active_embedding_model_label()
+            for job in candidates:
+                if job.id not in missing_ids:
+                    continue
+                if embedded_count >= max_jobs:
+                    break
+                try:
+                    vec = await embed_text(
+                        build_job_embedding_text(job), task_type="retrieval_document"
+                    )
+                    await session.execute(
+                        text(
+                            """
+                            UPDATE jobs
+                            SET embedding = CAST(:embedding AS vector),
+                                embedding_model = :model,
+                                embedding_updated_at = :updated_at
+                            WHERE id = :job_id
+                            """
+                        ),
+                        {
+                            "job_id": job.id,
+                            "embedding": _vector_literal(vec),
+                            "model": model_label,
+                            "updated_at": datetime.now(),
+                        },
+                    )
+                    await session.commit()
+                    embedded_count += 1
+                except Exception as exc:
+                    await session.rollback()
+                    err_status = getattr(getattr(exc, "response", None), "status_code", None)
+                    logger.debug("Pre-AI candidate embedding skipped job_id=%s: %s", job.id, exc)
+                    if err_status in {401, 403, 404, 410}:
+                        break
+        except Exception as exc:
+            await session.rollback()
+            logger.debug("ensure_pre_scoring_embeddings skipped for user %s: %s", user.id, exc)
+
+    return embedded_count

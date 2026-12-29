@@ -692,6 +692,17 @@ async def _semantic_priority_filter(
     profile = user.profile
     if profile is None:
         return candidates, 0
+
+    from app.services.embedding_service import ensure_pre_scoring_embeddings  # noqa: PLC0415
+
+    await ensure_pre_scoring_embeddings(
+        session,
+        user,
+        profile_hash,
+        candidates,
+        max_jobs=min(25, settings.embedding_jobs_per_run),
+    )
+
     # The embedding must also be FRESH (built from the current profile).
     # A stale vector — e.g. countries changed but embed_index hasn't re-run —
     # would wrongly zero-out jobs from newly added regions. Better to send
@@ -1300,7 +1311,7 @@ async def trigger_initial_user_scoring(user_id: int) -> dict:
                 return {"ok": False, "reason": "no_profile", "scored": 0}
 
             countries = profile_target_countries(user.profile)
-            if not countries or not user.profile.target_titles or not (user.profile.resume_text or "").strip():
+            if not countries or not user.profile.target_titles:
                 return {"ok": False, "reason": "incomplete_profile", "scored": 0}
 
             if user.credits <= 0 and not has_unlimited_credits(user):

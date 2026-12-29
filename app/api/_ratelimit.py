@@ -185,7 +185,9 @@ def _client_ip(request: Request) -> str:
 # separate, much tighter bucket.
 _IP_LIMITS: tuple[tuple[str, int, int, tuple[str, ...]], ...] = (
     # (key,                                limit, window_s, path-prefixes)
-    ("auth-write", 10, 60, ("/auth/google/login", "/auth/logout")),
+    ("auth-key-create", 5, 3600, ("/auth/key/create",)),
+    ("auth-key-login", 10, 900, ("/auth/key/login",)),
+    ("auth-write", 10, 60, ("/auth/google/login", "/auth/logout", "/auth/key/ack")),
     ("profile-write", 20, 60, ("/api/profile",)),
     ("api-global", 300, 60, ("/api/",)),
 )

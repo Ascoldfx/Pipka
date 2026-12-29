@@ -4,13 +4,19 @@ from __future__ import annotations
 import logging
 
 from authlib.integrations.starlette_client import OAuth
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
 
 from app.config import settings
 from app.database import async_session
 from app.scoring.matcher import normalise_ui_language, resolve_user_language
-from app.services.user_service import UserAccessDenied, get_or_create_google_user
+from app.services.user_service import (
+    UserAccessDenied,
+    authenticate_access_key,
+    create_anonymous_key_user,
+    get_or_create_google_user,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +121,70 @@ async def logout(request: Request):
     return {"ok": True}
 
 
+class KeyCreateRequest(BaseModel):
+    language: str | None = None
+
+
+class KeyLoginRequest(BaseModel):
+    access_key: str
+
+
+@router.post("/auth/key/create")
+async def create_key_account(request: Request, body: KeyCreateRequest | None = None):
+    """Mint a zero-PII anonymous access key account (Mullvad model)."""
+    raw_lang = (body.language if body and body.language else None) or request.cookies.get("pipka_pref_lang")
+    lang = normalise_ui_language(raw_lang, default="en")
+
+    async with async_session() as session:
+        try:
+            user, raw_key = await create_anonymous_key_user(session, language=lang)
+        except UserAccessDenied as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from None
+
+        request.session.clear()
+        request.session["user_id"] = user.id
+        request.session["user_role"] = user.role
+        request.session["auth_type"] = "key"
+        request.session["fresh_access_key"] = raw_key
+        logger.info("Created anonymous key account id=%s lang=%s", user.id, lang)
+
+    return {
+        "ok": True,
+        "user_id": user.id,
+        "access_key": raw_key,
+        "credits": user.credits,
+        "language": lang,
+    }
+
+
+@router.post("/auth/key/login")
+async def login_with_key(request: Request, body: KeyLoginRequest):
+    """Authenticate an existing zero-PII account using its access key."""
+    async with async_session() as session:
+        try:
+            user = await authenticate_access_key(body.access_key, session)
+        except UserAccessDenied:
+            raise HTTPException(status_code=401, detail="Invalid or inactive access key") from None
+
+        request.session.clear()
+        request.session["user_id"] = user.id
+        request.session["user_email"] = user.email or ""
+        request.session["user_name"] = user.name or ""
+        request.session["user_avatar"] = user.avatar_url or ""
+        request.session["user_role"] = user.role
+        request.session["auth_type"] = "key"
+        logger.info("Authenticated key account id=%s role=%s", user.id, user.role)
+
+    return {"ok": True, "user_id": user.id, "role": user.role}
+
+
+@router.post("/auth/key/ack")
+async def acknowledge_fresh_key(request: Request):
+    """Clear the one-time fresh access key from the session cookie after user saves it."""
+    request.session.pop("fresh_access_key", None)
+    return {"ok": True}
+
+
 @router.get("/api/me")
 async def get_me(request: Request):
     user_id = request.session.get("user_id")
@@ -136,10 +206,11 @@ async def get_me(request: Request):
     credits_val = 50
     subscription_tier = "free"
     unlimited_credits = False
-    has_resume = False
     has_titles = False
     has_countries = False
     user_language = "en"
+    auth_type = request.session.get("auth_type", "google")
+    account_label = request.session.get("user_name", "")
     async with async_session() as session:
         from sqlalchemy import select  # noqa: PLC0415
         from sqlalchemy.orm import selectinload  # noqa: PLC0415
@@ -156,17 +227,22 @@ async def get_me(request: Request):
             subscription_tier = user_row.subscription_tier or "free"
             unlimited_credits = has_unlimited_credits(user_row)
             user_language = resolve_user_language(user_row)
+            if user_row.access_key_hash and not user_row.google_sub:
+                auth_type = "key"
+                account_label = f"Key #{user_row.id}"
+            elif user_row.name:
+                account_label = user_row.name
             p = user_row.profile
             if p:
-                has_resume = bool((p.resume_text or "").strip())
                 has_titles = bool(p.target_titles or [])
                 has_countries = bool(p.preferred_countries or [])
 
     return {
         "authenticated": True,
         "user_id": user_id,
+        "auth_type": auth_type,
         "email": request.session.get("user_email", ""),
-        "name": request.session.get("user_name", ""),
+        "name": account_label,
         "avatar": request.session.get("user_avatar", ""),
         "role": request.session.get("user_role", "user"),
         "language": user_language,
@@ -174,10 +250,10 @@ async def get_me(request: Request):
         "subscription_tier": subscription_tier,
         "unlimited_credits": unlimited_credits,
         "onboarded": onboarded,
-        "has_resume": has_resume,
         "has_titles": has_titles,
         "has_countries": has_countries,
-        "profile_complete": bool(has_resume and has_titles and has_countries),
+        "profile_complete": bool(has_titles and has_countries),
+        "fresh_access_key": request.session.get("fresh_access_key"),
         "csrf_token": csrf_token,
         "telegram_linked": telegram_linked,
     }

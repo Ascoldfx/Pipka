@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
+import re
+import secrets
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -9,6 +14,99 @@ from app.models.user import User, UserProfile
 
 class UserAccessDenied(PermissionError):
     """The identity is inactive or is not allowed to register."""
+
+
+_ACCESS_KEY_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+_ACCESS_KEY_CLEAN_RE = re.compile(r"[^A-Z0-9]")
+
+
+def generate_access_key() -> str:
+    """Mint an 80-bit unambiguous Mullvad-style access key (PIPKA-XXXX-XXXX-XXXX-XXXX)."""
+    groups = [
+        "".join(secrets.choice(_ACCESS_KEY_ALPHABET) for _ in range(4))
+        for _ in range(4)
+    ]
+    return "PIPKA-" + "-".join(groups)
+
+
+def normalise_access_key(raw: str) -> str:
+    """Validate and canonicalise a user-supplied access key."""
+    cleaned = _ACCESS_KEY_CLEAN_RE.sub("", (raw or "").upper())
+    if cleaned.startswith("PIPKA"):
+        cleaned = cleaned[5:]
+    if len(cleaned) != 16 or any(ch not in _ACCESS_KEY_ALPHABET for ch in cleaned):
+        raise ValueError("Invalid access key format")
+    groups = [cleaned[i : i + 4] for i in range(0, 16, 4)]
+    return "PIPKA-" + "-".join(groups)
+
+
+def hash_access_key(raw: str) -> str:
+    """Compute keyed HMAC-SHA256 of a canonical access key."""
+    from app.config import settings
+
+    canonical = normalise_access_key(raw)
+    return hmac.new(
+        settings.session_secret.encode("utf-8"),
+        f"pipka-access-key:{canonical}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+async def create_anonymous_key_user(
+    session: AsyncSession,
+    *,
+    language: str = "en",
+) -> tuple[User, str]:
+    """Create a zero-PII account authenticated solely by a random access key."""
+    from app.config import settings
+
+    if not settings.allow_public_registration:
+        raise UserAccessDenied("Registration is closed")
+
+    for _ in range(5):
+        raw_key = generate_access_key()
+        digest = hash_access_key(raw_key)
+        existing = (
+            await session.execute(select(User.id).where(User.access_key_hash == digest))
+        ).scalar_one_or_none()
+        if existing is None:
+            break
+    else:
+        raise RuntimeError("Could not allocate a unique access key")
+
+    user = User(
+        access_key_hash=digest,
+        email=None,
+        google_sub=None,
+        telegram_id=None,
+        name=None,
+        avatar_url=None,
+        role="user",
+        language=language or "en",
+        credits=settings.default_user_trial_credits,
+    )
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+    return user, raw_key
+
+
+async def authenticate_access_key(raw_key: str, session: AsyncSession) -> User:
+    """Resolve an active User from an anonymous access key."""
+    try:
+        digest = hash_access_key(raw_key)
+    except ValueError as exc:
+        raise UserAccessDenied("Invalid access key") from exc
+
+    result = await session.execute(
+        select(User).options(selectinload(User.profile)).where(User.access_key_hash == digest)
+    )
+    user = result.scalar_one_or_none()
+    if user is None:
+        raise UserAccessDenied("Invalid access key")
+    if not user.is_active:
+        raise UserAccessDenied("Account is inactive")
+    return user
 
 
 def _csv_values(raw: str) -> set[str]:

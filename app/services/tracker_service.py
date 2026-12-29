@@ -91,17 +91,68 @@ def matches_hidden_job_identity(
 
 
 async def save_job(user_id: int, job_id: int, session: AsyncSession) -> Application:
+    """Move a job into 'In Review' (status='saved'), updating existing decisions if any."""
     existing = await session.execute(
         select(Application).where(Application.user_id == user_id, Application.job_id == job_id)
     )
     app = existing.scalar_one_or_none()
     if app:
+        if app.status != "saved":
+            old_status = app.status
+            app.status = "saved"
+            history = ApplicationHistory(
+                application_id=app.id, old_status=old_status, new_status="saved"
+            )
+            session.add(history)
+            await session.commit()
         return app
 
     app = Application(user_id=user_id, job_id=job_id, status="saved")
     session.add(app)
+    await session.flush()
+    session.add(ApplicationHistory(application_id=app.id, old_status=None, new_status="saved"))
     await session.commit()
     return app
+
+
+async def clear_job_status(user_id: int, job_id: int, session: AsyncSession) -> bool:
+    """Remove an Application decision so the vacancy returns to unreviewed state."""
+    existing = await session.execute(
+        select(Application).where(Application.user_id == user_id, Application.job_id == job_id)
+    )
+    app = existing.scalar_one_or_none()
+    if not app:
+        return False
+    await session.delete(app)
+    await session.commit()
+    return True
+
+
+async def get_company_application_history(
+    user_id: int,
+    session: AsyncSession,
+) -> dict[str, dict[str, int]]:
+    """Map normalised company_name -> {'applied': N, 'saved': N, 'rejected': N}."""
+    result = await session.execute(
+        select(Job.company_name, Application.status, func.count(Application.id))
+        .join(Application, Application.job_id == Job.id)
+        .where(
+            Application.user_id == user_id,
+            Application.status.in_(("applied", "saved", "rejected")),
+            Job.company_name.is_not(None),
+            Job.company_name != "",
+        )
+        .group_by(Job.company_name, Application.status)
+    )
+    history: dict[str, dict[str, int]] = {}
+    for raw_company, status_val, cnt in result.all():
+        norm = " ".join((raw_company or "").strip().casefold().split())
+        if len(norm) < 2 or norm in INVALID_EXCLUSION_VALUES:
+            continue
+        bucket = history.setdefault(norm, {"applied": 0, "saved": 0, "rejected": 0})
+        if status_val in bucket:
+            bucket[status_val] += int(cnt or 0)
+    return history
 
 
 async def mark_applied(user_id: int, job_id: int, session: AsyncSession) -> Application:

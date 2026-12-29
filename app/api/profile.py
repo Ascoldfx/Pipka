@@ -9,10 +9,8 @@ import re
 import sys
 import weakref
 from pathlib import Path
-from typing import Annotated
 
-from fastapi import APIRouter, Body, File, Form, HTTPException, Request, UploadFile
-from sqlalchemy import select
+from fastapi import APIRouter, Body, Form, HTTPException, Request
 
 from app.api._helpers import VALID_WORK_MODES, get_user
 from app.api.stats import invalidate_stats_cache
@@ -158,7 +156,6 @@ async def get_profile(request: Request):
             return {"profile": None}
         return {
             "profile": {
-                "resume_text": p.resume_text or "",
                 "target_titles": p.target_titles or [],
                 "work_mode": p.work_mode or "any",
                 "preferred_countries": p.preferred_countries or [],
@@ -232,9 +229,8 @@ async def update_profile(
                 session.add(p)
 
             old_profile_hash = compute_profile_hash(p)
-
-            if resume_text is not None:
-                p.resume_text = resume_text
+            # Resume accounting is permanently retired across all profiles.
+            p.resume_text = None
             if language is not None and user.role != "admin":
                 resolved_lang = normalise_ui_language(language, default="")
                 if resolved_lang:
@@ -283,11 +279,7 @@ async def update_profile(
             if profile_changed:
                 await invalidate_profile_embedding(session, p.id)
 
-            is_complete = bool(
-                (p.resume_text or "").strip()
-                and (p.target_titles or [])
-                and (p.preferred_countries or [])
-            )
+            is_complete = bool((p.target_titles or []) and (p.preferred_countries or []))
             user_id_for_scoring = user.id
             await session.commit()
             invalidate_stats_cache(user_id_for_scoring)
@@ -313,93 +305,9 @@ async def update_profile(
 
 
 @router.post("/api/profile/resume")
-async def upload_resume(request: Request, file: Annotated[UploadFile, File()]):
-    """Upload resume file and extract text (PDF, DOCX, TXT)."""
-    # Authenticate before reading or parsing attacker-controlled content.
-    async with async_session() as session:
-        user = await get_user(request, session)
-        if not user:
-            raise HTTPException(status_code=401, detail="Login required")
-        user_id = user.id
-
-    # Stream the upload chunk-by-chunk so a 1 GB blob doesn't OOM the
-    # container before the size check fires. ``await file.read()`` would
-    # buffer the whole body first — bad on 5k-user prod where someone WILL
-    # try a "stresser" upload sooner or later.
-    declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > MAX_RESUME_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File too large (>10MB)")
-
-    chunks: list[bytes] = []
-    total = 0
-    while True:
-        chunk = await file.read(64 * 1024)  # 64 KB
-        if not chunk:
-            break
-        total += len(chunk)
-        if total > MAX_RESUME_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="File too large (>10MB)")
-        chunks.append(chunk)
-    content = b"".join(chunks)
-
-    filename = (file.filename or "").lower()
-    text = ""
-
-    # Validate magic bytes to prevent extension spoofing
-    _MAGIC = {
-        ".pdf": b"%PDF",
-        ".docx": b"PK\x03\x04",
-    }
-    if filename.endswith((".pdf", ".docx")):
-        ext = ".pdf" if filename.endswith(".pdf") else ".docx"
-        if not content[:4].startswith(_MAGIC[ext]):
-            raise HTTPException(status_code=400, detail="File content does not match declared format")
-
-    if filename.endswith((".pdf", ".docx")):
-        kind = "pdf" if filename.endswith(".pdf") else "docx"
-        try:
-            text = await _parse_resume_isolated(kind, content)
-        except TimeoutError:
-            logger.warning(
-                "%s parse timeout (>%ds): filename=%s",
-                kind.upper(),
-                RESUME_PARSE_TIMEOUT_SECONDS,
-                filename,
-            )
-            raise HTTPException(
-                status_code=400,
-                detail=f"{kind.upper()} parsing exceeded {RESUME_PARSE_TIMEOUT_SECONDS}s — file too complex",
-            )
-        except ResumeParseError as exc:
-            logger.warning("%s parse rejected: filename=%s error=%s", kind.upper(), filename, exc)
-            raise HTTPException(status_code=400, detail=f"Could not parse {kind.upper()}")
-
-    elif filename.endswith(".txt"):
-        text = content.decode("utf-8", errors="ignore")
-
-    else:
-        raise HTTPException(status_code=400, detail="Unsupported format. Use PDF, DOCX, or TXT.")
-
-    text = text.replace("\x00", "").strip()
-    if not text:
-        raise HTTPException(status_code=400, detail="Could not extract text from file")
-    if len(text) > MAX_RESUME_CHARS:
-        text = text[:MAX_RESUME_CHARS]
-
-    async with async_session() as session:
-        try:
-            p = await session.scalar(select(UserProfile).where(UserProfile.user_id == user_id))
-            if not p:
-                p = UserProfile(user_id=user_id)
-                session.add(p)
-            p.resume_text = text
-            await session.flush()
-            await invalidate_profile_embedding(session, p.id)
-            await session.commit()
-        except HTTPException:
-            raise
-        except Exception:
-            await session.rollback()
-            logger.exception("upload_resume DB save failed")
-            raise HTTPException(status_code=500, detail="Failed to save resume")
-    return {"ok": True}
+async def upload_resume(request: Request):
+    """Retired endpoint: Pipka no longer collects or parses candidate CVs."""
+    raise HTTPException(
+        status_code=410,
+        detail="Resume upload is disabled. Configure target job titles instead.",
+    )

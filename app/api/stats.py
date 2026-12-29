@@ -50,11 +50,16 @@ async def get_stats(request: Request):
             select(func.count(JobScore.id)).where(JobScore.user_id == user.id)
         )).scalar() or 0
         top_count = (await session.execute(
-            select(func.count(JobScore.id)).where(JobScore.user_id == user.id, JobScore.score >= 70)
+            select(func.count(JobScore.id)).where(JobScore.user_id == user.id, JobScore.score >= 60)
         )).scalar() or 0
         applied = (await session.execute(
             select(func.count(Application.id)).where(
                 Application.user_id == user.id, Application.status == "applied"
+            )
+        )).scalar() or 0
+        saved = (await session.execute(
+            select(func.count(Application.id)).where(
+                Application.user_id == user.id, Application.status == "saved"
             )
         )).scalar() or 0
         rejected = (await session.execute(
@@ -67,7 +72,7 @@ async def get_stats(request: Request):
             Application, (Application.job_id == JobScore.job_id) & (Application.user_id == user.id)
         ).where(
             JobScore.user_id == user.id,
-            (Application.id == None) | (~Application.status.in_(["applied", "rejected"]))  # noqa: E711
+            Application.id == None,  # noqa: E711
         )
         inbox_count = (await session.execute(inbox_stmt)).scalar() or 0
 
@@ -77,8 +82,14 @@ async def get_stats(request: Request):
             sources[row[0]] = row[1]
 
         payload = {
-            "total_jobs": total_jobs, "scored": scored, "top_matches": top_count,
-            "applied": applied, "rejected": rejected, "inbox": inbox_count, "sources": sources,
+            "total_jobs": total_jobs,
+            "scored": scored,
+            "top_matches": top_count,
+            "applied": applied,
+            "saved": saved,
+            "rejected": rejected,
+            "inbox": inbox_count,
+            "sources": sources,
         }
         _STATS_CACHE[user.id] = (time.monotonic() + _STATS_TTL_SECONDS, payload)
         return payload

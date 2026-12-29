@@ -13,6 +13,7 @@ class User(Base):
     telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, index=True, nullable=True)
     email: Mapped[str | None] = mapped_column(String(320), unique=True, index=True, nullable=True)
     google_sub: Mapped[str | None] = mapped_column(String(255), unique=True, index=True, nullable=True)
+    access_key_hash: Mapped[str | None] = mapped_column(String(64), unique=True, index=True, nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     role: Mapped[str] = mapped_column(String(20), default="user")  # admin / user
     name: Mapped[str | None] = mapped_column(String(255))

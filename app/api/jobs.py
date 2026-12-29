@@ -1,11 +1,14 @@
 """Jobs endpoints — listing, country breakdown, per-job actions, AI analysis."""
 from __future__ import annotations
 
+from collections import Counter
+from datetime import UTC, datetime, timedelta
 import logging
 import re
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from sqlalchemy import and_, asc, case, desc, func, literal_column, or_, select
+from sqlalchemy import and_, asc, case, desc, func, literal_column, or_, select, text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api._helpers import VALID_ACTIONS, get_user
 from app.api._ratelimit import check_rate_limit
@@ -14,8 +17,17 @@ from app.database import async_session
 from app.models.application import Application
 from app.models.job import URL_STATUS_SUPPRESSED, Job, JobScore
 from app.scoring.matcher import analyze_single_job, resolve_user_language
+from app.services.job_filters import (
+    agency_sql_condition,
+    aggregate_cities,
+    city_sql_condition,
+    is_agency_job,
+    normalise_company_key,
+)
 from app.services.tracker_service import (
     check_auto_exclude_company,
+    clear_job_status,
+    get_company_application_history,
     mark_applied,
     mark_rejected,
     rejected_job_identity_visible,
@@ -87,6 +99,115 @@ async def get_countries(request: Request):
         return [{"code": row[0], "count": row[1]} for row in result.all()]
 
 
+_AFFINITY_STOPWORDS = frozenset({
+    "director", "head", "manager", "senior", "lead", "leader", "chief",
+    "officer", "vice", "president", "global", "regional", "group", "team",
+    "junior", "associate", "specialist", "leiter", "leiterin", "leitung",
+    "direktor", "gerente", "diretor", "with", "and", "und", "for", "fur",
+    "für", "the", "von", "der", "die", "das", "mwd",
+})
+
+
+async def _applied_affinity_signals(
+    user_id: int,
+    session,
+    *,
+    is_postgres: bool,
+) -> tuple[list[str], set[int]]:
+    """Extract distinctive title tokens and vector-similar job IDs from user's 'applied' history."""
+    rows = (
+        await session.execute(
+            select(Job.title)
+            .join(Application, Application.job_id == Job.id)
+            .where(Application.user_id == user_id, Application.status == "applied")
+            .order_by(Application.updated_at.desc())
+            .limit(40)
+        )
+    ).all()
+    if not rows:
+        return [], set()
+
+    token_counts: Counter[str] = Counter()
+    for (raw_title,) in rows:
+        for tok in re.findall(r"[a-zA-ZäöüßÄÖÜ]{4,}", (raw_title or "").casefold()):
+            if tok not in _AFFINITY_STOPWORDS:
+                token_counts[tok] += 1
+    top_tokens = [tok for tok, _ in token_counts.most_common(6)]
+
+    similar_ids: set[int] = set()
+    if is_postgres:
+        try:
+            vec_res = await session.execute(
+                text(
+                    """
+                    WITH centroid AS (
+                        SELECT AVG(j.embedding) AS emb
+                        FROM jobs j
+                        JOIN applications a ON a.job_id = j.id
+                        WHERE a.user_id = :uid
+                          AND a.status = 'applied'
+                          AND j.embedding IS NOT NULL
+                    )
+                    SELECT j.id
+                    FROM jobs j, centroid c
+                    WHERE c.emb IS NOT NULL
+                      AND j.embedding IS NOT NULL
+                      AND (1 - (j.embedding <=> c.emb)) >= 0.72
+                    ORDER BY j.embedding <=> c.emb
+                    LIMIT 400
+                    """
+                ),
+                {"uid": user_id},
+            )
+            similar_ids = {int(r[0]) for r in vec_res.fetchall()}
+        except SQLAlchemyError:
+            await session.rollback()
+            similar_ids = set()
+
+    return top_tokens, similar_ids
+
+
+@router.get("/api/cities")
+async def get_cities(
+    request: Request,
+    countries: str | None = Query(None, max_length=200),
+    include_closed: int = Query(0, ge=0, le=1),
+):
+    """Return canonical cities with vacancy counts for the selected (or preferred) countries."""
+    async with async_session() as session:
+        user = await get_user(request, session)
+        if not user:
+            raise HTTPException(status_code=401, detail="Login required")
+
+        selected_codes: list[str] = []
+        if countries:
+            selected_codes = [
+                c.strip().lower()
+                for c in countries.split(",")
+                if re.fullmatch(r"[a-z]{2}", c.strip().lower())
+            ]
+        elif user.profile and user.profile.preferred_countries:
+            selected_codes = [
+                code.strip().lower()
+                for code in user.profile.preferred_countries
+                if isinstance(code, str) and re.fullmatch(r"[a-z]{2}", code.strip().lower())
+            ]
+
+        filters = [
+            Job.location.is_not(None),
+            Job.location != "",
+            or_(Job.url_status.is_(None), Job.url_status != URL_STATUS_SUPPRESSED),
+        ]
+        if not include_closed:
+            filters.append(or_(Job.url_status.is_(None), Job.url_status != "closed"))
+        if selected_codes:
+            filters.append(func.lower(Job.country).in_(selected_codes))
+
+        result = await session.execute(select(Job.location).where(*filters))
+        raw_locations = [row[0] for row in result.all()]
+        return aggregate_cities(raw_locations, limit=80)
+
+
 @router.get("/api/jobs")
 async def get_jobs(
     request: Request,
@@ -104,6 +225,8 @@ async def get_jobs(
     region: str | None = Query(None),
     country: str | None = Query(None),
     countries: str | None = Query(None),  # comma-separated country codes, e.g. "de,pl,cz"
+    cities: str | None = Query(None, max_length=300),  # comma-separated canonical city keys
+    hide_agencies: int = Query(0, ge=0, le=1),  # hide recruitment / staffing agencies
     include_closed: int = Query(0, ge=0, le=1),  # show jobs with url_status='closed'
     semantic: int = Query(0, ge=0, le=1),  # use profile embedding to pre-rank jobs
 ):
@@ -239,6 +362,17 @@ async def get_jobs(
         # Suppressed re-posts / feed dumps are hidden even with include_closed.
         filters.append(or_(Job.url_status.is_(None), Job.url_status != URL_STATUS_SUPPRESSED))
 
+        if isinstance(cities, str) and cities:
+            city_keys = [c.strip().lower() for c in cities.split(",") if c.strip()][:20]
+            city_cond = city_sql_condition(city_keys)
+            if city_cond is not None:
+                filters.append(city_cond)
+
+        if isinstance(hide_agencies, int) and hide_agencies:
+            filters.append(~agency_sql_condition())
+
+        company_history = await get_company_application_history(user_id, session)
+
         if semantic and user:
             from app.services.embedding_service import semantic_job_ids_for_profile  # noqa: PLC0415
 
@@ -275,6 +409,77 @@ async def get_jobs(
             )]
         elif search_rank is not None and sort == "relevance":
             order_clauses = [desc(search_rank).nulls_last(), desc(Job.posted_at).nulls_last(), desc(Job.id)]
+        elif sort == "priority":
+            now_utc = datetime.now(UTC).replace(tzinfo=None)
+            effective_date = func.coalesce(Job.posted_at, Job.scraped_at)
+            base_score = case((JobScore.score.is_(None), -40), else_=JobScore.score)
+            freshness_bonus = case(
+                (effective_date >= now_utc - timedelta(days=2), 12),
+                (effective_date >= now_utc - timedelta(days=5), 7),
+                (effective_date >= now_utc - timedelta(days=14), 2),
+                (effective_date < now_utc - timedelta(days=21), -10),
+                else_=0,
+            )
+            watchlist_names = [
+                normalise_company_key(c)
+                for c in (getattr(user.profile, "target_companies", None) or [])
+                if normalise_company_key(c)
+            ] if user.profile else []
+            watchlist_conds = [Job.source == "watchlist"]
+            if watchlist_names:
+                watchlist_conds.append(func.lower(func.trim(Job.company_name)).in_(watchlist_names))
+            watchlist_bonus = case((or_(*watchlist_conds), 8), else_=0)
+            quality_bonus = case(
+                (func.length(func.coalesce(Job.description, "")) >= 300, 3),
+                else_=0,
+            )
+            agency_penalty = case((agency_sql_condition(), -6), else_=0)
+
+            applied_companies = [
+                comp for comp, hist in company_history.items() if hist.get("applied", 0) > 0
+            ][:200]
+            repeat_company_nudge = (
+                case((func.lower(func.trim(Job.company_name)).in_(applied_companies), -3), else_=0)
+                if applied_companies
+                else 0
+            )
+
+            affinity_tokens, affinity_vec_ids = await _applied_affinity_signals(
+                user_id, session, is_postgres=is_postgres
+            )
+            title_affinity_bonus = (
+                case(
+                    (
+                        or_(*[Job.title.ilike(f"%{tok}%") for tok in affinity_tokens]),
+                        4,
+                    ),
+                    else_=0,
+                )
+                if affinity_tokens
+                else 0
+            )
+            vec_affinity_bonus = (
+                case((Job.id.in_(affinity_vec_ids), 5), else_=0)
+                if affinity_vec_ids
+                else 0
+            )
+
+            priority_expr = (
+                base_score
+                + freshness_bonus
+                + watchlist_bonus
+                + quality_bonus
+                + agency_penalty
+                + repeat_company_nudge
+                + title_affinity_bonus
+                + vec_affinity_bonus
+            )
+            direction = asc if order == "asc" else desc
+            order_clauses = [
+                direction(priority_expr),
+                desc(Job.posted_at).nulls_last(),
+                desc(Job.id),
+            ]
         elif sort == "date":
             direction = asc if order == "asc" else desc
             # Publication date is the user-facing source of truth. Rows whose
@@ -311,10 +516,14 @@ async def get_jobs(
         for row in rows:
             job = row[0]
             raw_data = job.raw_data if isinstance(job.raw_data, dict) else {}
+            comp_key = normalise_company_key(job.company_name)
+            comp_hist = company_history.get(comp_key) or {"applied": 0, "saved": 0, "rejected": 0}
             jobs.append({
                 "id": job.id,
                 "title": job.title,
                 "company": job.company_name or "N/A",
+                "is_agency": is_agency_job(job.company_name, job.description),
+                "company_history": comp_hist,
                 "location": job.location or "N/A",
                 "country": job.country or "?",
                 "source": job.source,
@@ -369,6 +578,8 @@ async def job_action(job_id: int, request: Request, action: str = Query(...)):
             elif action == "reject":
                 await mark_rejected(user.id, job_id, session)
                 auto_excluded = await check_auto_exclude_company(user.id, job_id, session)
+            elif action == "clear":
+                await clear_job_status(user.id, job_id, session)
             invalidate_stats_cache(user.id)
             return {"ok": True, "action": action, "auto_excluded": auto_excluded}
         except HTTPException:

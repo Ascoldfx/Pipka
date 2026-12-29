@@ -113,7 +113,17 @@
   tr:hover { background:var(--hover); }
 
   .score { display:inline-block; font-weight:700; font-size:14px; min-width:28px; text-align:center; border-radius:4px; }
-  .score.high { color:var(--green); } .score.mid { color:var(--yellow); } .score.low { color:var(--red); } .score.none { color:var(--muted); }
+  .score.high { color:var(--green); } .score.good { color:var(--blue); } .score.mid { color:var(--yellow); } .score.low { color:var(--red); } .score.none { color:var(--muted); }
+  .co-badge { display:inline-flex; align-items:center; gap:3px; padding:1px 7px; margin-left:5px; border-radius:999px; font-size:10px; font-weight:600; vertical-align:middle; white-space:nowrap; }
+  .co-badge.applied { background:#e8f5e9; color:var(--green); border:1px solid rgba(45,138,78,.35); }
+  .co-badge.saved { background:#fff7e6; color:var(--yellow); border:1px solid rgba(184,134,11,.35); }
+  .co-badge.agency { background:var(--badge); color:var(--muted); border:1px solid var(--border); font-weight:500; }
+  :root[data-theme="dark"] .co-badge.applied { background:#0d2a14; color:var(--green); border-color:#1f5c2e; }
+  :root[data-theme="dark"] .co-badge.saved { background:#2a2008; color:var(--yellow); border-color:#5a4510; }
+  :root[data-theme="dark"] .co-badge.agency { background:#1e1e1e; color:var(--muted); border-color:#333; }
+  .actions-wrap button.active-applied { background:var(--green); border-color:var(--green); color:#fff; }
+  .actions-wrap button.active-saved { background:var(--yellow); border-color:var(--yellow); color:#fff; }
+  .actions-wrap button.active-rejected { background:var(--red); border-color:var(--red); color:#fff; }
   /* Data quality dot next to the score */
   .score-wrap { display:inline-flex; align-items:center; gap:4px; }
   .dq-dot { width:7px; height:7px; border-radius:50%; flex-shrink:0; cursor:default; }
@@ -447,23 +457,19 @@
 /* ── i18n ── */
 const TRANSLATIONS = {
   en: {
-    'nav.jobs':'All Jobs','nav.inbox':'Inbox','nav.applied':'Applied','nav.rejected':'Rejected','nav.settings':'Profile',
+    'nav.jobs':'All Jobs','nav.inbox':'Inbox','nav.saved':'In Review','nav.applied':'Applied','nav.rejected':'Rejected','nav.settings':'Profile',
     
-    'filter.search':'Search title or company...','filter.score':'Score','filter.country':'Country',
-    'filter.allCountries':'All Countries','filter.source':'Source','filter.all':'All','filter.includeClosed':'Show closed','banner.tgUnlinked':'⚠️ Telegram notifications are off — you blocked the bot. Send <code>/start</code> to @pipka_bot to re-enable.',
-    
-    
+    'filter.search':'Search title or company...','filter.score':'Score','filter.sort':'Sort','filter.sortPriority':'Priority','filter.sortDate':'Newest','filter.sortScore':'AI Score','filter.country':'Country',
+    'filter.allCountries':'All Countries','filter.city':'City','filter.allCities':'All Cities','filter.source':'Source','filter.all':'All','filter.hideAgencies':'Hide agencies','filter.includeClosed':'Show closed','banner.tgUnlinked':'⚠️ Telegram notifications are off — you blocked the bot. Send <code>/start</code> to @pipka_bot to re-enable.',
     
     'th.score':'Score','th.job':'Job','th.company':'Company','th.location':'Location','th.source':'Source','th.actions':'Actions',
     'btn.prev':'← Prev','btn.next':'Next →','btn.save':'Save Settings','btn.reset':'Reset',
-    'btn.upload':'Click to upload resume (PDF or TXT)',
-    'settings.title':'Profile & Search Settings','settings.resume':'Resume',
-    'settings.resumeLabel':'Resume text / keywords','settings.resumePlaceholder':'Paste your resume text or key skills...',
+    'settings.title':'Search Profile & Target Roles',
     'settings.targetPos':'Target Positions','settings.targetLabel':'Target job titles (comma or new line separated — any profession)',
-    'settings.targetPlaceholder':'e.g. Senior Software Engineer, Product Manager, Marketing Director, Head of Procurement...',
+    'settings.targetPlaceholder':'e.g. Head of Procurement, Director Supply Chain, Senior Product Manager, Finance Director...',
     'settings.watchlist':'Target Companies Watchlist','settings.companiesLabel':'Companies to monitor closely (comma-separated)',
     'settings.companiesPlaceholder':'Nestlé, Unilever, Bayer, Roche, Mars, Mondelez, PepsiCo, Danone...',
-    'settings.watchlistHint':'Jobs from these companies will be highlighted and tracked separately.',
+    'settings.watchlistHint':'Jobs from these companies get a priority boost and dedicated tracking.',
     'settings.exclusions':'Exclusions & Negative Keywords','settings.excludedLabel':'Do not show jobs containing these phrases',
     'settings.excludedCompaniesLabel':'Blocked companies — exact company-name match only',
     'settings.excludedCompaniesPlaceholder':'Amazon, SAP, Airbus...',
@@ -475,25 +481,21 @@ const TRANSLATIONS = {
     'settings.hiddenCountries':'Hide countries from the default feed',
     'settings.hiddenCountriesHint':'Jobs from these countries are still collected and scored. Choose a country in the feed filter to show it temporarily.',
     'msg.loading':'Loading...','msg.noJobs':'No jobs found.',
-    'btn.guest':'Guest','btn.login':'Sign in with Google'},
+    'btn.guest':'Guest','btn.login':'Access Key'},
   ru: {
-    'nav.jobs':'Все вакансии','nav.inbox':'Входящие','nav.applied':'Отклики','nav.rejected':'Отклонённые','nav.settings':'Профиль',
+    'nav.jobs':'Все вакансии','nav.inbox':'Новые','nav.saved':'На рассмотрении','nav.applied':'Подался','nav.rejected':'Отказ','nav.settings':'Профиль',
     
-    'filter.search':'Поиск по названию или компании...','filter.score':'Оценка','filter.country':'Страна',
-    'filter.allCountries':'Все страны','filter.source':'Источник','filter.all':'Все','filter.includeClosed':'Показывать закрытые','banner.tgUnlinked':'⚠️ Telegram-уведомления отключены — вы заблокировали бота. Чтобы возобновить, отправьте <code>/start</code> в @pipka_bot.',
-    
-    
+    'filter.search':'Поиск по названию или компании...','filter.score':'Оценка','filter.sort':'Ранг','filter.sortPriority':'Приоритет подачи','filter.sortDate':'По дате','filter.sortScore':'По AI-баллу','filter.country':'Страна',
+    'filter.allCountries':'Все страны','filter.city':'Город','filter.allCities':'Все города','filter.source':'Источник','filter.all':'Все','filter.hideAgencies':'Скрыть агентства','filter.includeClosed':'Показывать закрытые','banner.tgUnlinked':'⚠️ Telegram-уведомления отключены — вы заблокировали бота. Чтобы возобновить, отправьте <code>/start</code> в @pipka_bot.',
     
     'th.score':'Оценка','th.job':'Вакансия','th.company':'Компания','th.location':'Место','th.source':'Источник','th.actions':'Действия',
     'btn.prev':'← Назад','btn.next':'Вперёд →','btn.save':'Сохранить','btn.reset':'Сбросить',
-    'btn.upload':'Нажмите для загрузки резюме (PDF или TXT)',
-    'settings.title':'Профиль и настройки поиска','settings.resume':'Резюме',
-    'settings.resumeLabel':'Текст резюме / ключевые слова','settings.resumePlaceholder':'Вставьте текст резюме или ключевые навыки...',
-    'settings.targetPos':'Целевые должности','settings.targetLabel':'Желаемые должности (через запятую)',
-    'settings.targetPlaceholder':'Director Supply Chain, Head of Procurement, VP Operations...',
-    'settings.watchlist':'Список отслеживаемых компаний','settings.companiesLabel':'Компании для мониторинга (через запятую)',
+    'settings.title':'Профиль поиска и целевые должности',
+    'settings.targetPos':'Целевые должности','settings.targetLabel':'Желаемые названия вакансий (через запятую или с новой строки)',
+    'settings.targetPlaceholder':'Director Supply Chain, Head of Procurement, Operations Director...',
+    'settings.watchlist':'Приоритетные компании (Watchlist)','settings.companiesLabel':'Компании для приоритетного мониторинга (через запятую)',
     'settings.companiesPlaceholder':'Nestlé, Unilever, Bayer, Roche, Mars, Mondelez, PepsiCo, Danone...',
-    'settings.watchlistHint':'Вакансии от этих компаний будут выделены и отслеживаться отдельно.',
+    'settings.watchlistHint':'Вакансии этих компаний получают повышенный приоритет подачи в ленте.',
     'settings.exclusions':'Исключения и стоп-слова','settings.excludedLabel':'Не показывать вакансии с этими фразами в тексте',
     'settings.excludedCompaniesLabel':'Заблокированные компании — только точное совпадение названия',
     'settings.excludedCompaniesPlaceholder':'Amazon, SAP, Airbus...',
@@ -505,25 +507,21 @@ const TRANSLATIONS = {
     'settings.hiddenCountries':'Скрыть страны из основной ленты',
     'settings.hiddenCountriesHint':'Вакансии из этих стран продолжат собираться и оцениваться. Чтобы временно показать страну, выберите её в фильтре ленты.',
     'msg.loading':'Загрузка...','msg.noJobs':'Вакансии не найдены.',
-    'btn.guest':'Гость','btn.login':'Войти через Google'},
+    'btn.guest':'Гость','btn.login':'Вход по ключу'},
   de: {
-    'nav.jobs':'Alle Stellen','nav.inbox':'Eingang','nav.applied':'Bewerbungen','nav.rejected':'Abgelehnt','nav.settings':'Profil',
+    'nav.jobs':'Alle Stellen','nav.inbox':'Eingang','nav.saved':'In Prüfung','nav.applied':'Beworben','nav.rejected':'Abgelehnt','nav.settings':'Profil',
     
-    'filter.search':'Titel oder Firma suchen...','filter.score':'Bewertung','filter.country':'Land',
-    'filter.allCountries':'Alle Länder','filter.source':'Quelle','filter.all':'Alle','filter.includeClosed':'Geschlossene zeigen','banner.tgUnlinked':'⚠️ Telegram-Benachrichtigungen sind aus — du hast den Bot blockiert. Sende <code>/start</code> an @pipka_bot zum Reaktivieren.',
-    
-    
+    'filter.search':'Titel oder Firma suchen...','filter.score':'Bewertung','filter.sort':'Sortierung','filter.sortPriority':'Priorität','filter.sortDate':'Neueste','filter.sortScore':'KI-Score','filter.country':'Land',
+    'filter.allCountries':'Alle Länder','filter.city':'Stadt','filter.allCities':'Alle Städte','filter.source':'Quelle','filter.all':'Alle','filter.hideAgencies':'Agenturen ausblenden','filter.includeClosed':'Geschlossene zeigen','banner.tgUnlinked':'⚠️ Telegram-Benachrichtigungen sind aus — du hast den Bot blockiert. Sende <code>/start</code> an @pipka_bot zum Reaktivieren.',
     
     'th.score':'Bewertung','th.job':'Stelle','th.company':'Unternehmen','th.location':'Ort','th.source':'Quelle','th.actions':'Aktionen',
     'btn.prev':'← Zurück','btn.next':'Weiter →','btn.save':'Einstellungen speichern','btn.reset':'Zurücksetzen',
-    'btn.upload':'Lebenslauf hochladen (PDF oder TXT)',
-    'settings.title':'Profil & Sucheinstellungen','settings.resume':'Lebenslauf',
-    'settings.resumeLabel':'Lebenslauftext / Schlüsselwörter','settings.resumePlaceholder':'Lebenslauftext oder wichtige Fähigkeiten einfügen...',
-    'settings.targetPos':'Zielpositionen','settings.targetLabel':'Jobbezeichnungen (kommagetrennt)',
-    'settings.targetPlaceholder':'Director Supply Chain, Head of Procurement, VP Operations...',
+    'settings.title':'Suchprofil & Zielpositionen',
+    'settings.targetPos':'Zielpositionen','settings.targetLabel':'Gesuchte Stellentitel (kommagetrennt)',
+    'settings.targetPlaceholder':'Director Supply Chain, Head of Procurement, Product Manager...',
     'settings.watchlist':'Zielunternehmen-Watchlist','settings.companiesLabel':'Zu überwachende Unternehmen (kommagetrennt)',
     'settings.companiesPlaceholder':'Nestlé, Unilever, Bayer, Roche, Mars, Mondelez, PepsiCo, Danone...',
-    'settings.watchlistHint':'Stellen dieser Unternehmen werden hervorgehoben und separat verfolgt.',
+    'settings.watchlistHint':'Stellen dieser Unternehmen erhalten höhere Bewerbungspriorität.',
     'settings.exclusions':'Ausschlüsse & Negativwörter','settings.excludedLabel':'Stellen mit diesen Textphrasen ausblenden',
     'settings.excludedCompaniesLabel':'Gesperrte Unternehmen — nur exakter Firmenname',
     'settings.excludedCompaniesPlaceholder':'Amazon, SAP, Airbus...',
@@ -535,25 +533,21 @@ const TRANSLATIONS = {
     'settings.hiddenCountries':'Länder im Standard-Feed ausblenden',
     'settings.hiddenCountriesHint':'Diese Stellen werden weiter gesammelt und bewertet. Wähle das Land im Feed-Filter, um es vorübergehend anzuzeigen.',
     'msg.loading':'Wird geladen...','msg.noJobs':'Keine Stellen gefunden.',
-    'btn.guest':'Gast','btn.login':'Mit Google anmelden'},
+    'btn.guest':'Gast','btn.login':'Zugangsschlüssel'},
   es: {
-    'nav.jobs':'Todos los trabajos','nav.inbox':'Bandeja','nav.applied':'Aplicados','nav.rejected':'Rechazados','nav.settings':'Perfil',
+    'nav.jobs':'Todos los trabajos','nav.inbox':'Nuevos','nav.saved':'En revisión','nav.applied':'Aplicados','nav.rejected':'Rechazados','nav.settings':'Perfil',
     
-    'filter.search':'Buscar título o empresa...','filter.score':'Puntuación','filter.country':'País',
-    'filter.allCountries':'Todos los países','filter.source':'Fuente','filter.all':'Todos','filter.includeClosed':'Mostrar cerradas','banner.tgUnlinked':'⚠️ Las notificaciones de Telegram están desactivadas — bloqueaste el bot. Envía <code>/start</code> a @pipka_bot para reactivar.',
-    
-    
+    'filter.search':'Buscar título o empresa...','filter.score':'Puntuación','filter.sort':'Orden','filter.sortPriority':'Prioridad','filter.sortDate':'Más recientes','filter.sortScore':'Punt. IA','filter.country':'País',
+    'filter.allCountries':'Todos los países','filter.city':'Ciudad','filter.allCities':'Todas las ciudades','filter.source':'Fuente','filter.all':'Todos','filter.hideAgencies':'Ocultar agencias','filter.includeClosed':'Mostrar cerradas','banner.tgUnlinked':'⚠️ Las notificaciones de Telegram están desactivadas — bloqueaste el bot. Envía <code>/start</code> a @pipka_bot para reactivar.',
     
     'th.score':'Punt.','th.job':'Trabajo','th.company':'Empresa','th.location':'Ubicación','th.source':'Fuente','th.actions':'Acciones',
     'btn.prev':'← Anterior','btn.next':'Siguiente →','btn.save':'Guardar configuración','btn.reset':'Restablecer',
-    'btn.upload':'Subir currículum (PDF o TXT)',
-    'settings.title':'Perfil y configuración de búsqueda','settings.resume':'Currículum',
-    'settings.resumeLabel':'Texto del currículum / palabras clave','settings.resumePlaceholder':'Pega tu currículum o habilidades clave...',
+    'settings.title':'Perfil de búsqueda y puestos objetivo',
     'settings.targetPos':'Puestos objetivo','settings.targetLabel':'Títulos de trabajo deseados (separados por coma)',
-    'settings.targetPlaceholder':'Director Supply Chain, Head of Procurement, VP Operations...',
+    'settings.targetPlaceholder':'Director Supply Chain, Head of Procurement, Product Manager...',
     'settings.watchlist':'Lista de empresas objetivo','settings.companiesLabel':'Empresas a monitorear (separadas por coma)',
     'settings.companiesPlaceholder':'Nestlé, Unilever, Bayer, Roche, Mars, Mondelez, PepsiCo, Danone...',
-    'settings.watchlistHint':'Los trabajos de estas empresas serán destacados y rastreados por separado.',
+    'settings.watchlistHint':'Los trabajos de estas empresas reciben mayor prioridad.',
     'settings.exclusions':'Exclusiones y palabras negativas','settings.excludedLabel':'No mostrar puestos que contengan estas frases',
     'settings.excludedCompaniesLabel':'Empresas bloqueadas — solo coincidencia exacta del nombre',
     'settings.excludedCompaniesPlaceholder':'Amazon, SAP, Airbus...',
@@ -565,7 +559,7 @@ const TRANSLATIONS = {
     'settings.hiddenCountries':'Ocultar países del feed principal',
     'settings.hiddenCountriesHint':'Estos trabajos se siguen recopilando y puntuando. Selecciona el país en el filtro para mostrarlo temporalmente.',
     'msg.loading':'Cargando...','msg.noJobs':'No se encontraron trabajos.',
-    'btn.guest':'Invitado','btn.login':'Iniciar sesión con Google'}};
+    'btn.guest':'Invitado','btn.login':'Clave de acceso'}};
 
 function applyTheme(theme) {
   const next = theme === 'dark' ? 'dark' : 'light';
@@ -645,105 +639,105 @@ function applyLang() {
 /* ── Guest Multilingual Landing I18N ── */
 const GUEST_I18N = {
   ru: {
-    heroTag: "🤖 Pipka AI Job Matcher",
-    heroTitle: "Умная платформа AI-оценки и непрерывного поиска вакансий",
-    heroSubtitle: "Система автоматически сканирует 10 ведущих европейских и мировых площадок, сопоставляет требования вакансий с вашим резюме для любой профессии и выводит лучшие совпадения (0–100) прямо в вашем Дашборде.",
-    ctaLogin: "🔑 Войти через Google",
+    heroTag: "🔒 Приватный AI-поиск вакансий (без резюме и почты)",
+    heroTitle: "Умная AI-оценка и ранжирование вакансий по приоритету подачи",
+    heroSubtitle: "Сканирует 10 европейских и мировых площадок по вашим целевым должностям, фильтрует кадровые агентства и ранжирует вакансии (60+ баллов) без загрузки резюме и хранения персональных данных.",
+    ctaLogin: "🔑 Получить анонимный ключ доступа",
     ctaGift: "+50 кредитов",
-    guideHeader: "📖 Пошаговая инструкция по быстрому старту:",
-    step1Title: "1️⃣ Авторизация",
-    step1Desc: "Войдите через аккаунт Google (кнопка в правом верхнем углу). При первом входе вы автоматически получите <b>50 бесплатных кредитов</b>.",
-    step2Title: "2️⃣ Загрузка резюме",
-    step2Desc: "Перейдите во вкладку <b>Profile</b> → нажмите <b>Upload Resume</b> (PDF/DOCX/TXT) или вставьте текст резюме.",
-    step3Title: "3️⃣ Любая профессия и страны",
-    step3Desc: "Укажите желаемые должности (IT, Product, Marketing, Finance, Supply Chain и др.), целевые страны и формат работы.",
-    step4Title: "4️⃣ Мгновенный AI-скоринг",
-    step4Desc: "Нажмите Save Settings — AI сразу начнет оценку подходящих вакансий (0–100) с подробным разбором плюсов и рисков!",
+    guideHeader: "📖 Быстрый старт за 30 секунд (Zero-PII):",
+    step1Title: "1️⃣ Анонимный ключ",
+    step1Desc: "Создайте номерной ключ доступа в 1 клик (без почты, имени и пароля) и сохраните его в менеджер паролей или файл.",
+    step2Title: "2️⃣ Целевые должности",
+    step2Desc: "Впишите названия желаемых вакансий во вкладке <b>Профиль</b> — резюме и годы опыта загружать не нужно.",
+    step3Title: "3️⃣ Страны и города",
+    step3Desc: "Выберите целевые страны, режим работы и фильтруйте выдачу до конкретного города.",
+    step4Title: "4️⃣ Приоритет подачи",
+    step4Desc: "AI сразу оценит вакансии (60+ баллов), отметит агентства и подсветит компании, куда вы уже подавались!",
     sourcesHeader: "🌐 10 площадок парсинга:"
   },
   en: {
-    heroTag: "🤖 Pipka AI Job Matcher",
-    heroTitle: "Smart AI Job Scoring & Continuous Scanning Platform",
-    heroSubtitle: "Scans 10 leading European and global job portals continuously, matches your resume against job requirements across any profession, and ranks your top matches (0–100) right in the Dashboard.",
-    ctaLogin: "🔑 Sign in with Google",
-    ctaGift: "+50 credits free",
-    guideHeader: "📖 Quick 4-Step Setup for Any Profession:",
-    step1Title: "1️⃣ Sign In",
-    step1Desc: "Sign in with your Google account (top right button). New accounts automatically receive <b>50 free starter credits</b>.",
-    step2Title: "2️⃣ Upload Resume",
-    step2Desc: "Open the <b>Profile</b> tab → click <b>Upload Resume</b> (PDF/DOCX/TXT) or paste your resume text.",
-    step3Title: "3️⃣ Roles & Countries",
-    step3Desc: "Enter your Target Job Titles (Software, Product, Marketing, Finance, Supply Chain, etc.), Target Countries, and Work Mode.",
-    step4Title: "4️⃣ Instant AI Scoring",
-    step4Desc: "Click Save Settings — AI immediately scores matching jobs 0–100 and highlights your 70+ top matches in the dashboard!",
+    heroTag: "🔒 Zero-PII AI Job Matcher (No Resume, No Email)",
+    heroTitle: "Smart AI Job Scoring & Application-Priority Ranking",
+    heroSubtitle: "Continuously scans 10 leading European and global job portals by your target titles, flags staffing agencies, and ranks 60+ matches right in your Dashboard — with zero personal data stored.",
+    ctaLogin: "🔑 Create Anonymous Access Key",
+    ctaGift: "+50 free credits",
+    guideHeader: "📖 Quick 30-Second Privacy-First Setup:",
+    step1Title: "1️⃣ Anonymous Key",
+    step1Desc: "Generate a private access key in one click (no email, no name, no CV) and save it to your password manager or file.",
+    step2Title: "2️⃣ Target Job Titles",
+    step2Desc: "Open <b>Profile</b> and enter the job titles you want — no resume upload or years-of-experience filter needed.",
+    step3Title: "3️⃣ Countries & Cities",
+    step3Desc: "Pick your target countries and narrow results down to specific cities and work modes.",
+    step4Title: "4️⃣ Application Priority",
+    step4Desc: "AI scores matching vacancies (60+), tags staffing agencies, and marks companies where you already applied!",
     sourcesHeader: "🌐 10 Parsed Job Platforms:"
   },
   de: {
-    heroTag: "🤖 Pipka AI Job Matcher",
-    heroTitle: "Intelligente KI-Stellenbewertung & Kontinuierliches Job-Scanning",
-    heroSubtitle: "Durchsucht kontinuierlich 10 führende europäische und globale Stellenportale, gleicht Ihren Lebenslauf für jede Branche per KI ab und zeigt Top-Treffer (0–100) direkt im Dashboard.",
-    ctaLogin: "🔑 Mit Google anmelden",
-    ctaGift: "+50 Gratis-Guthaben",
-    guideHeader: "📖 In 4 einfachen Schritten starten:",
-    step1Title: "1️⃣ Anmeldung",
-    step1Desc: "Melden Sie sich mit Ihrem Google-Konto an. Neue Konten erhalten automatisch <b>50 kostenlose Credits</b>.",
-    step2Title: "2️⃣ Lebenslauf hochladen",
-    step2Desc: "Gehen Sie zum Tab <b>Profil</b> → klicken Sie auf <b>Lebenslauf hochladen</b> (PDF/DOCX/TXT).",
-    step3Title: "3️⃣ Zielpositionen & Länder",
-    step3Desc: "Geben Sie Ihre gewünschten Stellentitel (IT, Produkt, Marketing, Finanzen, Einkauf usw.) und Zielländer an.",
-    step4Title: "4️⃣ Sofortiges KI-Scoring",
-    step4Desc: "Nach dem Speichern bewertet die KI passende Stellen sofort von 0–100 direkt in Ihrem Dashboard!",
+    heroTag: "🔒 Anonymer KI-Job-Matcher (Ohne Lebenslauf & E-Mail)",
+    heroTitle: "KI-Stellenbewertung nach echter Bewerbungspriorität",
+    heroSubtitle: "Durchsucht kontinuierlich 10 europäische und globale Jobportale nach Ihren Zielpositionen, erkennt Personalberatungen und sortiert 60+ Treffer ohne Speicherung personenbezogener Daten (DSGVO-freundlich).",
+    ctaLogin: "🔑 Anonymen Zugangsschlüssel erstellen",
+    ctaGift: "+50 Gratis-Credits",
+    guideHeader: "📖 Start in 30 Sekunden ohne Registrierung:",
+    step1Title: "1️⃣ Zugangsschlüssel",
+    step1Desc: "Erstellen Sie mit einem Klick Ihren anonymen Schlüssel (ohne E-Mail oder Namen) und speichern Sie ihn im Passwortmanager.",
+    step2Title: "2️⃣ Zielpositionen",
+    step2Desc: "Tragen Sie im Tab <b>Profil</b> Ihre gewünschten Stellentitel ein — kein Lebenslauf-Upload nötig.",
+    step3Title: "3️⃣ Länder & Städte",
+    step3Desc: "Wählen Sie Zielländer aus und filtern Sie lokal nach konkreten Städten.",
+    step4Title: "4️⃣ Bewerbungspriorität",
+    step4Desc: "Die KI bewertet passende Stellen (60+), markiert Agenturen und kennzeichnet Firmen mit bestehender Bewerbung!",
     sourcesHeader: "🌐 10 geparste Stellenportale:"
   },
   fr: {
-    heroTag: "🤖 Pipka AI Job Matcher",
-    heroTitle: "Plateforme Intelligente d'Évaluation de Postes par IA",
-    heroSubtitle: "Analyse en continu 10 portails d'emploi européens et mondiaux, compare votre CV aux exigences de chaque poste et classe vos meilleures offres (0–100) dans le tableau de bord.",
-    ctaLogin: "🔑 Se connecter avec Google",
+    heroTag: "🔒 Recherche d'emploi IA anonyme (Sans CV ni e-mail)",
+    heroTitle: "Évaluation IA et classement par priorité de candidature",
+    heroSubtitle: "Analyse en continu 10 portails d'emploi selon vos postes cibles, détecte les cabinets de recrutement et classe les offres (60+) sans stocker de données personnelles.",
+    ctaLogin: "🔑 Créer une clé d'accès anonyme",
     ctaGift: "+50 crédits offerts",
-    guideHeader: "📖 Démarrage rapide en 4 étapes:",
-    step1Title: "1️⃣ Connexion",
-    step1Desc: "Connectez-vous avec votre compte Google. Les nouveaux comptes reçoivent automatiquement <b>50 crédits gratuits</b>.",
-    step2Title: "2️⃣ Importer le CV",
-    step2Desc: "Allez dans l'onglet <b>Profile</b> → cliquez sur <b>Upload Resume</b> (PDF/DOCX/TXT).",
-    step3Title: "3️⃣ Postes & Pays",
-    step3Desc: "Indiquez vos intitulés de poste cibles (tous secteurs), pays préférés et mode de travail.",
-    step4Title: "4️⃣ Scoring IA Instantané",
-    step4Desc: "Enregistrez votre profil : l'IA évalue immédiatement les offres correspondantes (0–100) dans votre tableau de bord!",
+    guideHeader: "📖 Démarrage rapide en 30 secondes:",
+    step1Title: "1️⃣ Clé anonyme",
+    step1Desc: "Générez votre clé privée en un clic (sans e-mail ni CV) et enregistrez-la dans votre gestionnaire de mots de passe.",
+    step2Title: "2️⃣ Postes cibles",
+    step2Desc: "Indiquez simplement vos intitulés de poste dans <b>Profile</b>.",
+    step3Title: "3️⃣ Pays & Villes",
+    step3Desc: "Sélectionnez vos pays cibles puis filtrez localement par ville.",
+    step4Title: "4️⃣ Priorité IA",
+    step4Desc: "L'IA classe immédiatement vos offres (60+), signale les agences et marque les entreprises déjà contactées!",
     sourcesHeader: "🌐 10 Plateformes agrégées:"
   },
   es: {
-    heroTag: "🤖 Pipka AI Job Matcher",
-    heroTitle: "Plataforma Inteligente de Evaluación de Empleo por IA",
-    heroSubtitle: "Escanea continuamente 10 portales de empleo europeos y globales, evalúa tu currículum con IA para cualquier profesión y clasifica las mejores ofertas (0–100) en tu panel.",
-    ctaLogin: "🔑 Iniciar sesión con Google",
+    heroTag: "🔒 Buscador de empleo IA anónimo (Sin CV ni correo)",
+    heroTitle: "Evaluación IA y ranking por prioridad de postulación",
+    heroSubtitle: "Escanea continuamente 10 portales según tus puestos objetivo, detecta agencias de selección y ordena vacantes (60+) sin almacenar datos personales.",
+    ctaLogin: "🔑 Crear clave de acceso anónima",
     ctaGift: "+50 créditos gratis",
-    guideHeader: "📖 Inicio rápido en 4 pasos:",
-    step1Title: "1️⃣ Inicio de sesión",
-    step1Desc: "Inicia sesión con tu cuenta de Google. Las cuentas nuevas reciben <b>50 créditos gratuitos</b> para empezar.",
-    step2Title: "2️⃣ Cargar Currículum",
-    step2Desc: "Ve a la pestaña <b>Perfil</b> → haz clic en <b>Subir currículum</b> (PDF/DOCX/TXT).",
-    step3Title: "3️⃣ Puestos y Países",
-    step3Desc: "Especifica tus puestos objetivo (cualquier sector), países preferidos y modalidad de trabajo.",
-    step4Title: "4️⃣ Puntuación IA Instantánea",
-    step4Desc: "¡Guarda tu perfil y la IA puntuará inmediatamente las vacantes compatibles (0–100) en tu panel!",
+    guideHeader: "📖 Inicio rápido en 30 segundos:",
+    step1Title: "1️⃣ Clave anónima",
+    step1Desc: "Genera tu clave privada en un clic (sin correo ni CV) y guárdala en tu gestor de contraseñas.",
+    step2Title: "2️⃣ Puestos objetivo",
+    step2Desc: "Escribe los títulos de puesto deseados en <b>Perfil</b>.",
+    step3Title: "3️⃣ Países y Ciudades",
+    step3Desc: "Elige países objetivo y filtra localmente por ciudad.",
+    step4Title: "4️⃣ Prioridad IA",
+    step4Desc: "¡La IA puntúa vacantes (60+), etiqueta agencias y marca empresas donde ya aplicaste!",
     sourcesHeader: "🌐 10 Portales agregados:"
   },
   ua: {
-    heroTag: "🤖 Pipka AI Job Matcher",
-    heroTitle: "Розумна платформа AI-оцінки та безперервного пошуку вакансій",
-    heroSubtitle: "Система безперервно сканує 10 провідних європейських та світових бірж праці, зіставляє вимоги вакансій з вашим резюме для будь-якої професії та показує найкращі співпадіння (0–100) у Дашборді.",
-    ctaLogin: "🔑 Увійти через Google",
+    heroTag: "🔒 Приватний AI-пошук вакансій (без резюме та пошти)",
+    heroTitle: "Розумна AI-оцінка та ранжування за пріоритетом подачі",
+    heroSubtitle: "Сканує 10 європейських та світових бірж праці за вашими цільовими посадами, позначає рекрутингові агенції та ранжує вакансії (60+) без збереження персональних даних.",
+    ctaLogin: "🔑 Створити анонімний ключ доступу",
     ctaGift: "+50 кредитів",
-    guideHeader: "📖 Покрокова інструкція для швидкого старту:",
-    step1Title: "1️⃣ Авторизація",
-    step1Desc: "Увійдіть через акаунт Google (кнопка у правому верхньому кутку). При першому вході ви автоматично отримаєте <b>50 безкоштовних кредитів</b>.",
-    step2Title: "2️⃣ Завантаження резюме",
-    step2Desc: "Перейдіть у вкладку <b>Profile</b> → натисніть <b>Upload Resume</b> (PDF/DOCX/TXT) або вставте текст резюме.",
-    step3Title: "3️⃣ Будь-яка професія та країни",
-    step3Desc: "Вкажіть цільові посади (IT, Product, Marketing, Finance, Supply Chain тощо), бажані країни та формат роботи.",
-    step4Title: "4️⃣ Миттєвий AI-скоринг",
-    step4Desc: "Збережіть налаштування — AI одразу почне оцінку вакансій (0–100) прямо у вашому Дашборді!",
+    guideHeader: "📖 Швидкий старт за 30 секунд:",
+    step1Title: "1️⃣ Анонімний ключ",
+    step1Desc: "Згенеруйте номерний ключ у 1 клік (без пошти, імені та CV) і збережіть його у менеджер паролів або файл.",
+    step2Title: "2️⃣ Цільові посади",
+    step2Desc: "Вкажіть бажані назви вакансій у вкладці <b>Профіль</b>.",
+    step3Title: "3️⃣ Країни та міста",
+    step3Desc: "Оберіть цільові країни та фільтруйте видачу за конкретним містом.",
+    step4Title: "4️⃣ Пріоритет подачі",
+    step4Desc: "AI одразу оцінить вакансії (60+), позначить агенції та підсвітить компанії, куди ви вже подавалися!",
     sourcesHeader: "🌐 10 майданчиків парсингу:"
   }
 };
@@ -795,9 +789,9 @@ function toggleTheme() {
 
 function toggleLogin() {
     if(typeof S === 'undefined' || !S || !S.authenticated) {
-        window.location.href = '/auth/google/login';
+        if (typeof window.openKeyLoginModal === 'function') window.openKeyLoginModal();
     } else {
-        if(confirm('Log out?')) {
+        if(confirm('Log out? Make sure you saved your Access Key before logging out!')) {
           fetch('/auth/logout', { method: 'POST' }).finally(() => { window.location.href = '/'; });
         }
     }
@@ -845,8 +839,16 @@ window.toggleLogin = toggleLogin;
   <button type="button" class="banner-x" data-action="dismiss-telegram-banner" aria-label="dismiss">×</button>
 </div>
 
+<div id="fresh-key-banner" class="banner banner-warning" style="display:none;align-items:center;flex-wrap:wrap;">
+  <span>🔑 <strong>Save your Anonymous Access Key now!</strong> We store zero email or personal data — this key is the only way to sign in on another device.</span>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <button type="button" class="btn" style="padding:4px 12px;font-size:11px;" data-action="show-fresh-key-modal">View &amp; Save Key</button>
+    <button type="button" class="btn btn-outline" style="padding:4px 12px;font-size:11px;" data-action="ack-fresh-key">I Saved It ✓</button>
+  </div>
+</div>
+
 <div class="tabs auth-only" id="stats">
-  <div class="tabs-left">
+  <div class="tabs-left" style="width:60%;">
     <div class="tab active" data-tab="jobs" data-action="switch-tab">
       <span class="t-num" id="stat-total">—</span>
       <span class="t-lbl" data-i18n="nav.jobs">All Jobs</span>
@@ -854,6 +856,10 @@ window.toggleLogin = toggleLogin;
     <div class="tab auth-only" data-tab="inbox" data-action="switch-tab" style="display:none">
       <span class="t-num" id="tab-inbox-count">—</span>
       <span class="t-lbl" data-i18n="nav.inbox">Inbox</span>
+    </div>
+    <div class="tab auth-only" data-tab="saved" data-action="switch-tab" style="display:none">
+      <span class="t-num" id="tab-saved-count">—</span>
+      <span class="t-lbl" data-i18n="nav.saved">In Review</span>
     </div>
     <div class="tab auth-only" data-tab="applied" data-action="switch-tab" style="display:none">
       <span class="t-num" id="tab-applied-count">—</span>
@@ -890,12 +896,22 @@ window.toggleLogin = toggleLogin;
         Scans 10 leading European and global job portals continuously, matches your resume against job requirements across any profession, and ranks your top matches (0–100) right in the Dashboard.
       </p>
       
-      <!-- CTA Button -->
-      <div>
-        <a href="/auth/google/login" class="btn-primary" style="display:inline-flex;align-items:center;gap:12px;padding:14px 32px;font-size:16px;font-weight:700;border-radius:999px;text-decoration:none;box-shadow:0 6px 20px rgba(66,133,244,0.3);transition:transform .2s, box-shadow .2s;">
-          <span id="gh-cta-login">🔑 Sign in with Google</span>
-          <span id="gh-cta-gift" style="background:rgba(255,255,255,0.25);padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;">+50 credits free</span>
-        </a>
+      <!-- CTA: Anonymous Mullvad-style Key Creation + Returning Key Login -->
+      <div style="display:flex;flex-direction:column;align-items:center;gap:14px;">
+        <button type="button" class="btn-primary" data-action="create-access-key" style="display:inline-flex;align-items:center;gap:12px;padding:14px 32px;font-size:16px;font-weight:700;border-radius:999px;box-shadow:0 6px 20px rgba(66,133,244,0.3);">
+          <span id="gh-cta-login">🔑 Create Anonymous Access Key</span>
+          <span id="gh-cta-gift" style="background:rgba(255,255,255,0.25);padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;">+50 free credits</span>
+        </button>
+
+        <form id="hero-key-login-form" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center;max-width:500px;width:100%;">
+          <input type="text" name="username" value="pipka-access-key" autocomplete="username" style="display:none;">
+          <input type="password" id="hero-key-input" name="password" autocomplete="current-password" placeholder="Already have a key? PIPKA-XXXX-XXXX-XXXX-XXXX" style="flex:1;min-width:240px;padding:9px 14px;border:1px solid var(--border);border-radius:999px;background:var(--bg);color:var(--fg);font-family:monospace;font-size:12px;">
+          <button type="submit" class="btn btn-outline" data-action="login-access-key" style="padding:8px 18px;font-size:12px;">Sign In →</button>
+        </form>
+        <div id="hero-key-msg" style="font-size:12px;color:var(--red);min-height:16px;"></div>
+        <div style="font-size:11px;color:var(--muted);">
+          EU privacy-first: no email, no name, no CV stored · <a href="/auth/google/login" style="color:var(--muted);text-decoration:underline;">Admin Google Sign-In</a>
+        </div>
       </div>
     </div>
 
@@ -938,25 +954,21 @@ window.toggleLogin = toggleLogin;
   <div id="smart-start-banner" class="auth-only" style="display:none;background:var(--hover);border:1.5px solid var(--blue);border-radius:14px;padding:18px 22px;margin:14px 24px 6px;box-shadow:0 4px 16px rgba(66,133,244,0.08);">
     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
       <div>
-        <div id="ss-title" style="font-size:15px;font-weight:700;color:var(--fg);margin-bottom:4px;">🚀 Welcome! Complete 3 quick steps to start your AI job search</div>
-        <div id="ss-sub" style="font-size:12px;color:var(--muted);">Works for any profession — IT, Product, Marketing, Finance, Engineering, Operations, Supply Chain &amp; more.</div>
+        <div id="ss-title" style="font-size:15px;font-weight:700;color:var(--fg);margin-bottom:4px;">🚀 Welcome! Complete 2 quick steps to start your AI job search</div>
+        <div id="ss-sub" style="font-size:12px;color:var(--muted);">No resume needed — works for any profession by matching your target titles &amp; markets.</div>
       </div>
       <div style="display:flex;gap:10px;align-items:center;">
         <button type="button" id="ss-cta-btn" class="btn-primary" data-action="open-smart-setup" style="padding:9px 20px;font-size:13px;font-weight:600;border-radius:999px;">⚙️ Set Up Profile →</button>
         <button type="button" id="ss-refresh-btn" class="btn btn-outline" data-action="refresh-jobs-now" style="display:none;padding:8px 16px;font-size:12px;border-radius:999px;">🔄 Refresh</button>
       </div>
     </div>
-    <div id="ss-steps" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:14px;">
-      <div id="ss-step-resume" data-action="open-smart-setup" style="cursor:pointer;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:12px;display:flex;align-items:center;gap:10px;">
-        <span id="ss-icon-resume" style="font-size:16px;">1️⃣</span>
-        <div><strong id="ss-lbl-resume">Upload Resume</strong><div id="ss-desc-resume" style="font-size:11px;color:var(--muted);">PDF, DOCX, TXT or paste text</div></div>
-      </div>
+    <div id="ss-steps" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:14px;">
       <div id="ss-step-titles" data-action="open-smart-setup" style="cursor:pointer;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:12px;display:flex;align-items:center;gap:10px;">
-        <span id="ss-icon-titles" style="font-size:16px;">2️⃣</span>
-        <div><strong id="ss-lbl-titles">Target Job Titles</strong><div id="ss-desc-titles" style="font-size:11px;color:var(--muted);">Any roles you want to target</div></div>
+        <span id="ss-icon-titles" style="font-size:16px;">1️⃣</span>
+        <div><strong id="ss-lbl-titles">Target Job Titles</strong><div id="ss-desc-titles" style="font-size:11px;color:var(--muted);">Enter roles you want to target</div></div>
       </div>
       <div id="ss-step-countries" data-action="open-smart-setup" style="cursor:pointer;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:12px;display:flex;align-items:center;gap:10px;">
-        <span id="ss-icon-countries" style="font-size:16px;">3️⃣</span>
+        <span id="ss-icon-countries" style="font-size:16px;">2️⃣</span>
         <div><strong id="ss-lbl-countries">Target Countries</strong><div id="ss-desc-countries" style="font-size:11px;color:var(--muted);">Select markets to scan</div></div>
       </div>
     </div>
@@ -965,10 +977,17 @@ window.toggleLogin = toggleLogin;
   <div class="filters auth-only">
     <input type="text" id="f-search" data-i18n="filter.search" data-i18n-attr="placeholder" placeholder="Search title or company...">
     <span id="search-count" style="font-size:12px;color:var(--muted);white-space:nowrap;display:none"></span>
+    <label data-i18n="filter.sort">Sort</label>
+    <select id="f-sort">
+      <option value="priority" data-i18n="filter.sortPriority" selected>Priority</option>
+      <option value="date" data-i18n="filter.sortDate">Newest</option>
+      <option value="score" data-i18n="filter.sortScore">AI Score</option>
+    </select>
     <label data-i18n="filter.score">Score</label>
     <select id="f-score">
       <option value="0" data-i18n="filter.all" selected>All</option>
       <option value="40">40+</option>
+      <option value="50">50+</option>
       <option value="60">60+</option>
       <option value="70">70+</option>
       <option value="80">80+</option>
@@ -987,6 +1006,19 @@ window.toggleLogin = toggleLogin;
         <div id="ms-list"><!-- populated by loadCountries() --></div>
       </div>
     </div>
+    <label data-i18n="filter.city">City</label>
+    <div class="ms-wrap" id="city-wrap">
+      <button class="ms-btn" id="f-city-btn" type="button" data-action="toggle-city-drop">
+        <span id="f-city-label" data-default="1" data-i18n="filter.allCities">All Cities</span><span class="ms-arrow">▾</span>
+      </button>
+      <div class="ms-drop" id="f-city-drop">
+        <div class="ms-actions">
+          <button type="button" data-action="city-all" data-i18n="filter.all">All</button>
+          <button type="button" data-action="city-none">None</button>
+        </div>
+        <div id="ms-city-list"><!-- populated by loadCities() --></div>
+      </div>
+    </div>
     <label data-i18n="filter.source">Source</label>
     <select id="f-source">
       <option value="" data-i18n="filter.all">All</option>
@@ -998,6 +1030,10 @@ window.toggleLogin = toggleLogin;
       <option value="arbeitsagentur">Arbeitsagentur</option>
     </select>
     <label class="checkbox-inline" style="display:flex;align-items:center;gap:6px;font-weight:normal;cursor:pointer;">
+      <input type="checkbox" id="f-hide-agencies">
+      <span data-i18n="filter.hideAgencies">Hide agencies</span>
+    </label>
+    <label class="checkbox-inline" style="display:flex;align-items:center;gap:6px;font-weight:normal;cursor:pointer;">
       <input type="checkbox" id="f-include-closed">
       <span data-i18n="filter.includeClosed">Show closed</span>
     </label>
@@ -1007,10 +1043,10 @@ window.toggleLogin = toggleLogin;
       <colgroup>
         <col style="width:44px">
         <col><!-- Job: takes remaining space -->
-        <col style="width:16%">
-        <col style="width:16%">
+        <col style="width:18%">
+        <col style="width:15%">
         <col style="width:58px">
-        <col style="width:110px">
+        <col style="width:138px">
       </colgroup>
       <thead><tr>
         <th data-sort="score"><span data-i18n="th.score">Score</span> <span class="arrow"></span></th>
@@ -1033,28 +1069,14 @@ window.toggleLogin = toggleLogin;
 <!-- TAB: SETTINGS -->
 <div class="tab-content" id="tc-settings">
   <div class="settings">
-    <h2 data-i18n="settings.title">Profile & Search Settings</h2>
+    <h2 data-i18n="settings.title">Search Profile &amp; Target Roles</h2>
 
     <div id="settings-msg"></div>
-
-    <h3 data-i18n="settings.resume">Resume</h3>
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
-      <button class="resume-upload-btn" id="upload-zone" data-action="upload-resume">
-        <span class="ru-icon">📎</span>
-        <span id="resume-upload-label" data-i18n="btn.upload">Upload Resume</span>
-      </button>
-      <input type="file" id="resume-file" accept=".pdf,.txt,.doc,.docx" style="display:none">
-      <span id="resume-upload-status" style="font-size:11px;color:var(--muted);"></span>
-    </div>
-    <div class="field">
-      <label data-i18n="settings.resumeLabel">Resume text / keywords</label>
-      <textarea id="s-resume" data-i18n="settings.resumePlaceholder" data-i18n-attr="placeholder" placeholder="Paste your resume text or key skills..."></textarea>
-    </div>
 
     <h3 data-i18n="settings.targetPos">Target Positions</h3>
     <div class="field" style="margin-bottom:24px;">
       <label data-i18n="settings.targetLabel">Target job titles (comma-separated)</label>
-      <textarea id="s-titles" rows="3" data-i18n="settings.targetPlaceholder" data-i18n-attr="placeholder" placeholder="Director Supply Chain, Head of Procurement, VP Operations..."></textarea>
+      <textarea id="s-titles" rows="3" data-i18n="settings.targetPlaceholder" data-i18n-attr="placeholder" placeholder="Director Supply Chain, Head of Procurement, Operations Director..."></textarea>
     </div>
 
     <h3 data-i18n="settings.watchlist">Target Companies Watchlist</h3>
@@ -1461,78 +1483,95 @@ window.toggleLogin = toggleLogin;
 
 <!-- Modal: Welcome Onboarding -->
 <div class="modal-overlay" id="modal-onboarding" style="z-index:9990;">
-  <div class="modal" style="max-width:640px;padding:28px;border-radius:16px;">
+  <div class="modal" style="max-width:620px;padding:28px;border-radius:16px;">
     <div style="text-align:center;margin-bottom:18px;">
       <div style="font-size:36px;margin-bottom:6px;">🚀</div>
       <h2 style="font-size:22px;letter-spacing:-0.5px;margin-bottom:6px;">Welcome to Pipka AI Job Matcher!</h2>
-      <p style="font-size:13px;color:var(--muted);max-width:520px;margin:0 auto;line-height:1.45;">Smart AI job discovery &amp; scoring for any profession — Software, Product, Marketing, Finance, Operations, Supply Chain &amp; more.</p>
+      <p style="font-size:13px;color:var(--muted);max-width:520px;margin:0 auto;line-height:1.45;">Zero-PII AI job discovery &amp; application-priority ranking for any profession — no resume or years-of-experience filter needed.</p>
     </div>
 
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
       <div style="background:var(--hover);border:1px solid var(--border);padding:12px;border-radius:10px;">
-        <div style="font-weight:700;font-size:12px;margin-bottom:4px;color:var(--blue);">🤖 Instant &amp; Continuous AI Scoring</div>
-        <p style="font-size:11px;color:var(--muted);line-height:1.35;">Scores vacancies 0–100 against your resume and target titles, surfacing your 70+ top matches in the dashboard.</p>
+        <div style="font-weight:700;font-size:12px;margin-bottom:4px;color:var(--blue);">🤖 Application-Priority Ranking</div>
+        <p style="font-size:11px;color:var(--muted);line-height:1.35;">Scores vacancies 0–100 against your target roles, surfaces 60+ matches, tags staffing agencies, and marks repeat companies.</p>
       </div>
       <div style="background:var(--hover);border:1px solid var(--border);padding:12px;border-radius:10px;">
         <div style="font-weight:700;font-size:12px;margin-bottom:4px;color:var(--green);">🎁 50 Free Starter Credits</div>
-        <p style="font-size:11px;color:var(--muted);line-height:1.35;">Your account includes 50 free AI scoring credits (or activate a VIP promo token in Billing).</p>
+        <p style="font-size:11px;color:var(--muted);line-height:1.35;">Your anonymous account includes 50 free AI scoring credits (or activate a VIP promo token in Billing).</p>
       </div>
     </div>
 
     <div style="background:var(--bg);border:1px solid var(--border);padding:14px;border-radius:12px;margin-bottom:20px;font-size:12px;line-height:1.6;">
-      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);margin-bottom:6px;">⚡ How to start in 60 seconds:</div>
-      <div>1️⃣ <strong>Upload your Resume</strong> (PDF, DOCX, TXT) or paste your experience in the <b>Profile</b> tab.</div>
-      <div>2️⃣ <strong>Enter Target Job Titles</strong> (any field/profession) and select <strong>Target Countries</strong>.</div>
-      <div>3️⃣ Click <strong>Save Settings</strong> — AI will immediately score your first matching jobs!</div>
+      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);margin-bottom:6px;">⚡ Start in 2 quick steps:</div>
+      <div>1️⃣ <strong>Enter Target Job Titles</strong> in the <b>Profile</b> tab (no CV upload required).</div>
+      <div>2️⃣ <strong>Select Target Countries</strong> and click <strong>Save Settings</strong> — AI immediately scores your matching jobs!</div>
     </div>
 
     <div style="text-align:center;">
-      <button type="button" class="btn-primary" style="padding:10px 32px;font-size:14px;font-weight:600;border-radius:999px;" data-action="complete-onboarding">Set Up My Profile 🚀</button>
+      <button type="button" class="btn-primary" style="padding:10px 32px;font-size:14px;font-weight:600;border-radius:999px;" data-action="complete-onboarding">Set Up My Target Roles 🚀</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Save Fresh Anonymous Access Key -->
+<div class="modal-overlay" id="modal-access-key" style="z-index:9995;">
+  <div class="modal" style="max-width:540px;padding:28px;">
+    <h2 style="font-size:20px;margin-bottom:6px;">🔑 Your Anonymous Access Key</h2>
+    <p style="font-size:12px;color:var(--muted);margin-bottom:14px;line-height:1.5;">
+      Pipka does not collect your email, name, or resume (EU DSGVO privacy-by-design). Save this key now — it is your login &amp; recovery key for other devices.
+    </p>
+    <form id="save-fresh-key-form" style="margin-bottom:14px;">
+      <input type="text" name="username" value="pipka-access-key" autocomplete="username" style="display:none;">
+      <input type="text" id="fresh-key-display" name="password" autocomplete="new-password" readonly style="width:100%;padding:12px 14px;font-family:monospace;font-size:16px;font-weight:700;text-align:center;letter-spacing:1px;border:2px solid var(--blue);border-radius:12px;background:var(--hover);color:var(--fg);">
+    </form>
+    <div id="fresh-key-copy-msg" style="font-size:12px;color:var(--green);min-height:18px;text-align:center;margin-bottom:10px;"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:14px;">
+      <button type="button" class="btn btn-outline" data-action="copy-fresh-key" style="font-size:12px;padding:8px 16px;">📋 Copy Key</button>
+      <button type="button" class="btn btn-outline" data-action="download-fresh-key" style="font-size:12px;padding:8px 16px;">⬇️ Download .txt</button>
+    </div>
+    <div style="text-align:center;">
+      <button type="button" class="btn-primary" data-action="ack-fresh-key" style="padding:10px 28px;font-size:13px;">✅ I Saved My Key — Continue</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Sign In / Create Access Key -->
+<div class="modal-overlay" id="modal-key-login" style="z-index:9994;">
+  <div class="modal" style="max-width:480px;padding:26px;">
+    <button class="close" data-action="close-key-login-modal">&times;</button>
+    <h2 style="font-size:19px;margin-bottom:6px;">🔑 Anonymous Access</h2>
+    <p style="font-size:12px;color:var(--muted);margin-bottom:16px;">Sign in with your saved Pipka key or generate a new anonymous account (+50 free credits).</p>
+    <form id="modal-key-login-form" style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px;">
+      <input type="text" name="username" value="pipka-access-key" autocomplete="username" style="display:none;">
+      <input type="password" id="modal-key-input" name="password" autocomplete="current-password" placeholder="PIPKA-XXXX-XXXX-XXXX-XXXX" style="width:100%;padding:10px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--fg);font-family:monospace;font-size:13px;">
+      <button type="submit" class="btn" data-action="login-access-key" style="width:100%;">Sign In with Key</button>
+    </form>
+    <div id="modal-key-msg" style="font-size:12px;color:var(--red);min-height:16px;margin-bottom:10px;"></div>
+    <div style="border-top:1px solid var(--border);padding-top:14px;text-align:center;">
+      <button type="button" class="btn-primary" data-action="create-access-key" style="width:100%;padding:10px 20px;font-size:13px;">✨ Generate New Anonymous Key (+50 cr)</button>
+      <div style="margin-top:12px;font-size:11px;color:var(--muted);">
+        <a href="/auth/google/login" style="color:var(--muted);text-decoration:underline;">Admin Google Sign-In</a>
+      </div>
     </div>
   </div>
 </div>
 
 <script>
 /* ── State ── */
-const S = { page:1, perPage:50, sort:'date', order:'desc', totalPages:1, tabStatus:'', role:'guest', authenticated:false, activeTab:'jobs', opsWindow:24, hasResume:false, hasTitles:false, hasCountries:false, profileComplete:false, scoredJobs:0, scoringInProgress:false, initialScoreFilterApplied:false };
+const S = { page:1, perPage:50, sort:'priority', order:'desc', totalPages:1, tabStatus:'', role:'guest', authenticated:false, activeTab:'jobs', opsWindow:24, hasTitles:false, hasCountries:false, profileComplete:false, scoredJobs:0, scoringInProgress:false, initialScoreFilterApplied:false, freshAccessKey:'' };
 const $ = id => document.getElementById(id);
 
 /* ── Language Picker ── */
 const LANG_NAMES = {en:'🇬🇧 English',de:'🇩🇪 Deutsch',fr:'🇫🇷 Français',es:'🇪🇸 Español',it:'🇮🇹 Italiano',pt:'🇵🇹 Português',nl:'🇳🇱 Nederlands',pl:'🇵🇱 Polski',ru:'🇷🇺 Русский',sv:'🇸🇪 Svenska',cs:'🇨🇿 Čeština',hu:'🇭🇺 Magyar',ro:'🇷🇴 Română',da:'🇩🇰 Dansk',fi:'🇫🇮 Suomi'};
-/* Proficiency: universal descriptors (not raw CEFR codes) */
 const LANG_LEVELS = [
   {key:'basic',         label:'Basic',         sub:'A1–A2'},
   {key:'conversational',label:'Conversational', sub:'B1–B2'},
   {key:'fluent',        label:'Fluent',         sub:'C1–C2'},
   {key:'native',        label:'Native',         sub:''},
 ];
-/* Migrate old CEFR string values saved before this redesign */
 const LEVEL_MIGRATE = {'A1-A2':'basic','B1-B2':'conversational','C1-C2':'fluent','Native':'native'};
 let _langs = {};
 let _workMode = 'any';
-let _expLevel = null; // stored as int: 2/5/8/10/15
-
-const EXP_MAP = [
-  {val:2,  label:'0–2 yrs'},
-  {val:5,  label:'2–5 yrs'},
-  {val:8,  label:'5–8 yrs'},
-  {val:10, label:'8–10 yrs'},
-  {val:15, label:'10+ yrs'},
-];
-
-function setExp(val){
-  _expLevel=val;
-  document.querySelectorAll('#s-exp-pills .exp-pill').forEach(p=>p.classList.toggle('active',+p.dataset.val===val));
-}
-
-function _expFromYears(n){
-  if(!n) return null;
-  if(n<=2) return 2;
-  if(n<=5) return 5;
-  if(n<=8) return 8;
-  if(n<=10) return 10;
-  return 15;
-}
 
 function _normLevel(v){ return LEVEL_MIGRATE[v]||(['basic','conversational','fluent','native'].includes(v)?v:'fluent'); }
 
@@ -1708,9 +1747,8 @@ function updateSmartStartBanner() {
     const stepEl = $(stepId);
     const iconEl = $(iconId);
     if (stepEl) stepEl.style.borderColor = done ? 'var(--green)' : 'var(--border)';
-    if (iconEl) iconEl.textContent = done ? doneIcon : (stepId.includes('resume') ? '1️⃣' : stepId.includes('titles') ? '2️⃣' : '3️⃣');
+    if (iconEl) iconEl.textContent = done ? doneIcon : (stepId.includes('titles') ? '1️⃣' : '2️⃣');
   };
-  setStep('ss-step-resume', 'ss-icon-resume', S.hasResume);
   setStep('ss-step-titles', 'ss-icon-titles', S.hasTitles);
   setStep('ss-step-countries', 'ss-icon-countries', S.hasCountries);
 
@@ -1723,15 +1761,15 @@ function updateSmartStartBanner() {
   if (!S.profileComplete) {
     banner.style.display = 'block';
     if (stepsEl) stepsEl.style.display = 'grid';
-    if (titleEl) titleEl.textContent = '🚀 Welcome! Complete 3 quick steps to start your AI job search';
-    if (subEl) subEl.textContent = 'Works for any profession — IT, Product, Marketing, Finance, Engineering, Operations, Supply Chain & more.';
+    if (titleEl) titleEl.textContent = '🚀 Welcome! Complete 2 quick steps to start your AI job search';
+    if (subEl) subEl.textContent = 'No resume needed — enter your target job titles and select target countries.';
     if (ctaBtn) { ctaBtn.style.display = 'inline-flex'; ctaBtn.textContent = '⚙️ Set Up Profile →'; }
     if (refreshBtn) refreshBtn.style.display = 'none';
   } else if (S.scoringInProgress || S.scoredJobs === 0) {
     banner.style.display = 'block';
     if (stepsEl) stepsEl.style.display = 'none';
     if (titleEl) titleEl.textContent = '⏳ Profile ready! AI is scoring your matching jobs (~30s)...';
-    if (subEl) subEl.textContent = 'Your first AI scores will appear automatically, or click Refresh to check now.';
+    if (subEl) subEl.textContent = 'Your 60+ matches will appear automatically, or click Refresh to check now.';
     if (ctaBtn) { ctaBtn.style.display = 'inline-flex'; ctaBtn.textContent = '⚙️ Edit Profile'; }
     if (refreshBtn) refreshBtn.style.display = 'inline-flex';
   } else {
@@ -1739,6 +1777,127 @@ function updateSmartStartBanner() {
   }
 }
 window.updateSmartStartBanner = updateSmartStartBanner;
+
+/* ── Anonymous Access Key Flow (Mullvad Model) ── */
+function openKeyLoginModal() {
+  const m = $('modal-key-login');
+  if (m) {
+    if ($('modal-key-msg')) $('modal-key-msg').textContent = '';
+    m.classList.add('open');
+  }
+}
+function closeKeyLoginModal() {
+  const m = $('modal-key-login');
+  if (m) m.classList.remove('open');
+}
+function showFreshAccessKeyModal(keyVal) {
+  if (keyVal) S.freshAccessKey = keyVal;
+  if (!S.freshAccessKey) return;
+  const disp = $('fresh-key-display');
+  if (disp) disp.value = S.freshAccessKey;
+  if ($('fresh-key-copy-msg')) $('fresh-key-copy-msg').textContent = '';
+  const banner = $('fresh-key-banner');
+  if (banner) banner.style.display = 'flex';
+  const m = $('modal-access-key');
+  if (m) m.classList.add('open');
+}
+async function createAccessKeyAccount(ev) {
+  if (ev) ev.preventDefault();
+  try {
+    let guestLang = 'en';
+    try { guestLang = localStorage.getItem('pipka_guest_lang') || _lang || 'en'; } catch (_) {}
+    const res = await fetch('/auth/key/create', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({language: guestLang})
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok || !d.ok) {
+      const msg = d.detail || 'Could not create access key';
+      if ($('hero-key-msg')) $('hero-key-msg').textContent = msg;
+      if ($('modal-key-msg')) $('modal-key-msg').textContent = msg;
+      return;
+    }
+    closeKeyLoginModal();
+    window.location.href = '/';
+  } catch (err) {
+    if ($('hero-key-msg')) $('hero-key-msg').textContent = 'Network error: ' + err.message;
+  }
+}
+async function loginWithAccessKey(ev) {
+  if (ev) ev.preventDefault();
+  const modalOpen = $('modal-key-login') && $('modal-key-login').classList.contains('open');
+  const inp = modalOpen ? $('modal-key-input') : $('hero-key-input');
+  const msgEl = modalOpen ? $('modal-key-msg') : $('hero-key-msg');
+  const code = (inp && inp.value || '').trim();
+  if (!code) {
+    if (msgEl) msgEl.textContent = 'Please enter your PIPKA access key.';
+    return;
+  }
+  try {
+    const res = await fetch('/auth/key/login', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({access_key: code})
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok || !d.ok) {
+      if (msgEl) msgEl.textContent = d.detail || 'Invalid access key';
+      return;
+    }
+    window.location.href = '/';
+  } catch (err) {
+    if (msgEl) msgEl.textContent = 'Network error: ' + err.message;
+  }
+}
+async function copyFreshAccessKey() {
+  if (!S.freshAccessKey) return;
+  try {
+    await navigator.clipboard.writeText(S.freshAccessKey);
+    if ($('fresh-key-copy-msg')) $('fresh-key-copy-msg').textContent = '✓ Key copied to clipboard!';
+  } catch (_) {
+    const disp = $('fresh-key-display');
+    if (disp) { disp.select(); document.execCommand('copy'); }
+    if ($('fresh-key-copy-msg')) $('fresh-key-copy-msg').textContent = '✓ Key selected — press Cmd/Ctrl+C';
+  }
+}
+function downloadFreshAccessKey() {
+  if (!S.freshAccessKey) return;
+  const content = [
+    'Pipka.net Anonymous Access Key',
+    '==============================',
+    'Access Key: ' + S.freshAccessKey,
+    'Created: ' + new Date().toISOString(),
+    '',
+    'Keep this key safe. Pipka stores zero email or personal data,',
+    'so this key is the only way to restore your account on a new device.',
+  ].join('\n');
+  const blob = new Blob([content], {type: 'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'pipka-access-key.txt';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  if ($('fresh-key-copy-msg')) $('fresh-key-copy-msg').textContent = '✓ Downloaded pipka-access-key.txt';
+}
+async function acknowledgeFreshAccessKey() {
+  try { await fetch('/auth/key/ack', {method: 'POST'}); } catch (_) {}
+  S.freshAccessKey = '';
+  if ($('modal-access-key')) $('modal-access-key').classList.remove('open');
+  if ($('fresh-key-banner')) $('fresh-key-banner').style.display = 'none';
+  if (!S.profileComplete) switchTab('settings');
+}
+window.openKeyLoginModal = openKeyLoginModal;
+window.closeKeyLoginModal = closeKeyLoginModal;
+window.createAccessKeyAccount = createAccessKeyAccount;
+window.loginWithAccessKey = loginWithAccessKey;
+window.copyFreshAccessKey = copyFreshAccessKey;
+window.downloadFreshAccessKey = downloadFreshAccessKey;
+window.acknowledgeFreshAccessKey = acknowledgeFreshAccessKey;
+window.showFreshAccessKeyModal = showFreshAccessKeyModal;
 
 async function completeOnboarding() {
   const m = $('modal-onboarding');
@@ -1892,9 +2051,16 @@ function openJobsView({ tab='jobs', minScore=null, source=null, search='' } = {}
 /* ── Filters ── */
 let searchTimeout;
 $('f-search').addEventListener('input', () => { clearTimeout(searchTimeout); searchTimeout=setTimeout(()=>{S.page=1;loadJobs()},400); });
-['f-score','f-source','f-include-closed'].forEach(id => { const el=$(id); if(el) el.addEventListener('change', ()=>{S.page=1;loadJobs()}); });
+['f-score','f-source','f-hide-agencies','f-include-closed'].forEach(id => { const el=$(id); if(el) el.addEventListener('change', ()=>{S.page=1;loadJobs()}); });
+if ($('f-sort')) $('f-sort').addEventListener('change', () => {
+  S.sort = $('f-sort').value || 'priority';
+  S.order = 'desc';
+  S.page = 1;
+  updateSortHeaders();
+  loadJobs();
+});
 
-/* ── Multi-select country ── */
+/* ── Multi-select country & secondary city filter ── */
 const COUNTRY_NAMES = {
   de:'Germany', at:'Austria', ch:'Switzerland', nl:'Netherlands', be:'Belgium',
   pl:'Poland', cz:'Czech Rep', es:'Spain', it:'Italy', fr:'France',
@@ -1905,13 +2071,22 @@ const COUNTRY_NAMES = {
   ae:'UAE', sa:'Saudi Arabia', qa:'Qatar', au:'Australia', nz:'New Zealand',
   id:'Indonesia', sg:'Singapore', br:'Brazil', kr:'South Korea'};
 let _selCountries = new Set();
+let _selCities = new Set();
+let _cityLabels = {};
 
 function toggleCountryDrop(e) {
   e.stopPropagation();
+  if ($('f-city-drop')) $('f-city-drop').classList.remove('open');
   $('f-country-drop').classList.toggle('open');
 }
+function toggleCityDrop(e) {
+  e.stopPropagation();
+  if ($('f-country-drop')) $('f-country-drop').classList.remove('open');
+  $('f-city-drop').classList.toggle('open');
+}
 document.addEventListener('click', (e) => {
-  if (!$('country-wrap').contains(e.target)) $('f-country-drop').classList.remove('open');
+  if ($('country-wrap') && !$('country-wrap').contains(e.target)) $('f-country-drop').classList.remove('open');
+  if ($('city-wrap') && !$('city-wrap').contains(e.target)) $('f-city-drop').classList.remove('open');
   if(!e.target.closest('#wm-wrap')) closeWMDrop();
   if(!e.target.closest('.lp-pill')) document.querySelectorAll('.lp-drop.open').forEach(d=>d.classList.remove('open'));
 });
@@ -1929,9 +2104,42 @@ async function loadCountries() {
   } catch(e) { console.error('loadCountries:', e); }
 }
 
+async function loadCities() {
+  const listEl = $('ms-city-list');
+  if (!listEl) return;
+  try {
+    const p = new URLSearchParams();
+    if (_selCountries.size > 0) p.set('countries', [..._selCountries].join(','));
+    if ($('f-include-closed') && $('f-include-closed').checked) p.set('include_closed', '1');
+    const resp = await fetch('/api/cities' + (p.toString() ? '?' + p : ''), {cache: 'no-store'});
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const validKeys = new Set(data.map(c => String(c.key || '')));
+    _selCities = new Set([..._selCities].filter(k => validKeys.has(k)));
+    _cityLabels = {};
+    listEl.innerHTML = data.length
+      ? data.map(c => {
+          const key = String(c.key || '');
+          const label = String(c.label || key);
+          _cityLabels[key] = label;
+          const checked = _selCities.has(key) ? ' checked' : '';
+          return `<label class="ms-item"><input type="checkbox" value="${attr(key)}" data-change-action="city-toggle"${checked}><span>${esc(label)}</span><span class="ms-cnt">${Number(c.count || 0)}</span></label>`;
+        }).join('')
+      : `<div style="padding:8px 12px;font-size:11px;color:var(--muted);">No cities</div>`;
+    _updateCityBtn();
+  } catch(e) { console.error('loadCities:', e); }
+}
+
 function onCountryToggle() {
   _selCountries = new Set([...document.querySelectorAll('#ms-list input:checked')].map(i=>i.value));
   _updateCountryBtn();
+  loadCities();
+  S.page=1; loadJobs();
+}
+
+function onCityToggle() {
+  _selCities = new Set([...document.querySelectorAll('#ms-city-list input:checked')].map(i=>i.value));
+  _updateCityBtn();
   S.page=1; loadJobs();
 }
 
@@ -1941,6 +2149,16 @@ function _updateCountryBtn() {
   lbl.textContent = n===0 ? T('filter.allCountries')
     : n===1 ? (COUNTRY_NAMES[[..._selCountries][0]] || [..._selCountries][0].toUpperCase())
     : `${n} countries`;
+  if(n===0) lbl.setAttribute('data-default','1'); else lbl.removeAttribute('data-default');
+}
+
+function _updateCityBtn() {
+  const lbl = $('f-city-label');
+  if (!lbl) return;
+  const n = _selCities.size;
+  lbl.textContent = n===0 ? T('filter.allCities')
+    : n===1 ? (_cityLabels[[..._selCities][0]] || [..._selCities][0])
+    : `${n} cities`;
   if(n===0) lbl.setAttribute('data-default','1'); else lbl.removeAttribute('data-default');
 }
 
@@ -1954,6 +2172,22 @@ function msNone(e) {
   document.querySelectorAll('#ms-list input').forEach(i=>i.checked=false);
   onCountryToggle();
 }
+function msCityAll(e) {
+  e.stopPropagation();
+  document.querySelectorAll('#ms-city-list input').forEach(i=>i.checked=true);
+  onCityToggle();
+}
+function msCityNone(e) {
+  e.stopPropagation();
+  document.querySelectorAll('#ms-city-list input').forEach(i=>i.checked=false);
+  onCityToggle();
+}
+window.toggleCountryDrop = toggleCountryDrop;
+window.toggleCityDrop = toggleCityDrop;
+window.msAll = msAll;
+window.msNone = msNone;
+window.msCityAll = msCityAll;
+window.msCityNone = msCityNone;
 $('prev-btn').addEventListener('click', () => { if(S.page>1){S.page--;loadJobs()} });
 $('next-btn').addEventListener('click', () => { if(S.page<S.totalPages){S.page++;loadJobs()} });
 
@@ -1987,6 +2221,7 @@ async function loadStats(){
     const d=await(await fetch('/api/stats',{cache:'no-store'})).json();
     setStat('stat-total',    d.total_jobs||0);
     setStat('tab-inbox-count',  d.inbox||0);
+    setStat('tab-saved-count',  d.saved||0);
     setStat('tab-applied-count',d.applied||0);
     setStat('tab-rejected-count',d.rejected||0);
     S.scoredJobs = Number(d.scored || 0);
@@ -1995,7 +2230,7 @@ async function loadStats(){
       S.initialScoreFilterApplied = true;
       const fScoreEl = $('f-score');
       if (fScoreEl) {
-        const nextVal = S.scoredJobs > 0 ? '70' : '0';
+        const nextVal = S.scoredJobs > 0 ? '60' : '0';
         if (fScoreEl.value !== nextVal) {
           fScoreEl.value = nextVal;
           loadJobs();
@@ -2022,12 +2257,15 @@ async function loadStats(){
 
 /* ── Jobs table ── */
 async function loadJobs(){
+  if ($('f-sort') && ['priority','date','score'].includes(S.sort)) $('f-sort').value = S.sort;
   const p=new URLSearchParams({page:S.page,per_page:S.perPage,sort:S.sort,order:S.order,min_score:$('f-score').value});
   const search = $('f-search').value.trim();
   if(search) p.set('search', search);
   if($('f-source').value) p.set('source',$('f-source').value);
   if(_selCountries.size>0) p.set('countries',[..._selCountries].join(','));
+  if(_selCities.size>0) p.set('cities',[..._selCities].join(','));
   if(S.tabStatus) p.set('status',S.tabStatus);
+  if($('f-hide-agencies') && $('f-hide-agencies').checked) p.set('hide_agencies','1');
   if($('f-include-closed') && $('f-include-closed').checked) p.set('include_closed','1');
   const tbody=$('jobs-body');
   tbody.innerHTML=`<tr><td colspan="6" class="loading">${T('msg.loading')}</td></tr>`;
@@ -2067,32 +2305,56 @@ function sourceCell(j) {
 
 function jobRow(j){
   const jobId = Number.isSafeInteger(Number(j.id)) ? Number(j.id) : 0;
-  const sc=j.score>=70?'high':j.score>=40?'mid':j.score!=null?'low':'none';
+  const sc=j.score>=75?'high':j.score>=60?'good':j.score>=40?'mid':j.score!=null?'low':'none';
   const date=j.posted_at?new Date(j.posted_at).toLocaleDateString('de-DE'):'';
   const dq=j.data_quality||'partial';
   const isRu = _lang === 'ru' || _lang === 'ua';
+  const isDe = _lang === 'de';
   const dqTitle=dq==='full'
     ? (isRu ? 'Полное описание доступно' : 'Full description available')
     : (isRu ? 'Описание отсутствует или неполное — оценка приблизительная' : 'Description missing or partial — score is approximate');
-  // url_status badges. Server hides 'closed' by default; they only appear when
-  // the user ticked "Show closed". 'unreachable' is shown by default — it's a
-  // soft signal, not a confirmed close.
   const closedBadge = j.url_status === 'closed'
     ? `<span class="url-badge closed" title="${isRu ? 'Сайт-источник вернул 404/410 — вакансия снята' : 'Source returned 404/410 — listing is closed'}">🚫 ${isRu ? 'закрыта' : 'closed'}</span>`
     : j.url_status === 'unreachable'
       ? `<span class="url-badge unreachable" title="${isRu ? 'Сайт-источник не отвечает — статус неизвестен' : 'Source is unreachable — status unknown'}">⚠ ${isRu ? 'недоступна' : 'unreachable'}</span>`
       : '';
+  const hist = j.company_history || {};
+  const appliedCnt = Number(hist.applied || 0);
+  const savedCnt = Number(hist.saved || 0);
+  let companyBadges = '';
+  if (appliedCnt > 0) {
+    const lbl = isRu ? 'Подавались' : (isDe ? 'Beworben' : 'Applied');
+    const tip = isRu
+      ? `Вы уже подавались в эту компанию (${appliedCnt})`
+      : `Already applied to this company (${appliedCnt})`;
+    companyBadges += `<span class="co-badge applied" title="${attr(tip)}">&#10003; ${lbl}</span>`;
+  } else if (savedCnt > 0 && j.status !== 'saved') {
+    const lbl = isRu ? 'На рассмотр.' : (isDe ? 'In Prüfung' : 'In Review');
+    companyBadges += `<span class="co-badge saved">&#9203; ${lbl}</span>`;
+  }
+  if (j.is_agency) {
+    const agLbl = isRu ? 'Агентство' : (isDe ? 'Agentur' : 'Agency');
+    const agTip = isRu ? 'Рекрутинговое агентство / посредник' : 'Recruitment / staffing agency';
+    companyBadges += `<span class="co-badge agency" title="${attr(agTip)}">${agLbl}</span>`;
+  }
+  const appliedAct = j.status === 'applied' ? 'clear' : 'applied';
+  const saveAct = j.status === 'saved' ? 'clear' : 'save';
+  const rejectAct = j.status === 'rejected' ? 'clear' : 'reject';
+  const reviewTitle = isRu ? 'На рассмотрении' : (isDe ? 'In Prüfung' : 'In Review');
+  const appliedTitle = isRu ? 'Подался' : (isDe ? 'Beworben' : 'Applied');
+  const rejectTitle = isRu ? 'Отказ / Пропустить' : (isDe ? 'Ablehnen' : 'Reject');
   const rowCls = j.url_status === 'closed' ? ' class="job-closed"' : '';
   return `<tr${rowCls}>
     <td><span class="score-wrap"><span class="score ${sc}">${j.score!=null?j.score:'—'}</span><span class="dq-dot ${dq}" title="${dqTitle}"></span></span></td>
     <td><a class="job-title" href="${safeUrl(j.url)}" target="_blank" rel="noopener noreferrer">${esc(j.title)}</a>${closedBadge}${date?`<div class="job-meta">${date}</div>`:''}</td>
-    <td class="job-meta">${esc(j.company)}</td>
+    <td class="job-meta">${esc(j.company)}${companyBadges}</td>
     <td class="job-meta">${esc(j.location)} (${esc(j.country)})</td>
     <td>${sourceCell(j)}</td>
     <td><div class="actions-wrap">
       ${S.authenticated ? `
-      <button type="button" data-job-id="${jobId}" data-job-action="applied" title="Applied"${j.status==='applied'?' class="active"':''}>&#10004;</button>
-      <button type="button" data-job-id="${jobId}" data-job-action="reject" title="Reject"${j.status==='rejected'?' class="active"':''}>&#10006;</button>
+      <button type="button" data-job-id="${jobId}" data-job-action="${appliedAct}" title="${appliedTitle}"${j.status==='applied'?' class="active active-applied"':''}>&#10004;</button>
+      <button type="button" data-job-id="${jobId}" data-job-action="${saveAct}" title="${reviewTitle}"${j.status==='saved'?' class="active active-saved"':''}>&#9203;</button>
+      <button type="button" data-job-id="${jobId}" data-job-action="${rejectAct}" title="${rejectTitle}"${j.status==='rejected'?' class="active active-rejected"':''}>&#10006;</button>
       <button type="button" data-job-id="${jobId}" data-job-analysis="1" data-job-title="${attr(j.title)}">&#129302;</button>
       ` : `<span style="font-size:10px; color:var(--muted)">Sign in to act</span>`}
     </div></td></tr>`;
@@ -2143,7 +2405,6 @@ async function loadProfile(){
     const d=await(await fetch('/api/profile',{cache:'no-store'})).json();
     if(!d.profile) return;
     const p=d.profile;
-    $('s-resume').value=p.resume_text||'';
     $('s-titles').value=(p.target_titles||[]).join(', ');
     _excludedKws = p.excluded_keywords||[]; _renderExcludedChips();
     if($('s-excluded-companies')) $('s-excluded-companies').value=(p.excluded_companies||[]).join(', ');
@@ -2162,11 +2423,9 @@ async function loadProfile(){
 }
 
 async function saveProfile(){
-  const resumeVal = ($('s-resume').value || '').trim();
   const titlesVal = ($('s-titles').value || '').trim();
   const activeCountries = Array.from(document.querySelectorAll('#s-countries-grid .country-item.active')).map(el => el.dataset.code);
   const fd=new FormData();
-  fd.append('resume_text',resumeVal);
   fd.append('target_titles',titlesVal);
   if (S.role !== 'admin') fd.append('language', _lang);
   fd.append('excluded_keywords', _excludedKws.join(', '));
@@ -2182,17 +2441,17 @@ async function saveProfile(){
     const d=await r.json();
     const errorMessage=esc(d.detail||d.error||'Error saving');
     if (d.ok) {
-      S.hasResume = !!resumeVal;
       S.hasTitles = !!titlesVal;
       S.hasCountries = activeCountries.length > 0;
-      S.profileComplete = !!(S.hasResume && S.hasTitles && S.hasCountries);
+      S.profileComplete = !!(S.hasTitles && S.hasCountries);
       if (d.scoring_started) {
         S.scoringInProgress = true;
         $('settings-msg').innerHTML = '<div class="msg ok">✅ Settings saved! AI is now scoring your matching jobs (~30s)...</div>';
-        setTimeout(() => { loadStats(); loadJobs(); }, 12000);
-        setTimeout(() => { S.scoringInProgress = false; loadStats(); loadJobs(); }, 30000);
+        setTimeout(() => { loadStats(); loadJobs(); loadCities(); }, 12000);
+        setTimeout(() => { S.scoringInProgress = false; loadStats(); loadJobs(); loadCities(); }, 30000);
       } else {
         $('settings-msg').innerHTML = '<div class="msg ok">✅ Settings saved!</div>';
+        loadCities();
       }
       updateSmartStartBanner();
     } else {
@@ -2201,30 +2460,6 @@ async function saveProfile(){
     setTimeout(()=>$('settings-msg').innerHTML='',5000);
   }catch(e){$('settings-msg').innerHTML='<div class="msg err">Network error</div>';}
 }
-
-/* Resume upload */
-function _setUploadStatus(text, ok) {
-  const st = $('resume-upload-status');
-  const btn = $('upload-zone');
-  if (st) st.textContent = text;
-  if (btn) btn.classList.toggle('loaded', !!ok);
-}
-$('resume-file').addEventListener('change', async(e)=>{
-  const file=e.target.files[0]; if(!file) return;
-  _setUploadStatus('Uploading ' + file.name + '…', false);
-  const fd=new FormData(); fd.append('file',file);
-  try{
-    const r=await fetch('/api/profile/resume',{method:'POST',body:fd});
-    const d=await r.json();
-    if(d.ok){
-      _setUploadStatus('✓ ' + file.name + ' · ' + d.length.toLocaleString() + ' chars', true);
-      $('s-resume').value=d.preview+(d.length>500?'…':'');
-      loadProfile();
-    } else {
-      _setUploadStatus('⚠ ' + (d.error||'unknown error'), false);
-    }
-  }catch(e){ _setUploadStatus('Upload failed', false); }
-});
 
 /* ── Toast notification ── */
 function showToast(msg, duration=4000){
@@ -3014,15 +3249,16 @@ async function initApp() {
           try { localStorage.setItem('pipka_lang', _lang); } catch(e) {}
         }
       }
-      S.hasResume = !!me.has_resume;
       S.hasTitles = !!me.has_titles;
       S.hasCountries = !!me.has_countries;
       S.profileComplete = !!me.profile_complete;
-      $('f-score').value = S.profileComplete ? '70' : '0';
+      $('f-score').value = S.profileComplete ? '60' : '0';
       updateSmartStartBanner();
       loadBillingInfo();
 
-      if (me.onboarded === false) {
+      if (me.fresh_access_key) {
+        showFreshAccessKeyModal(me.fresh_access_key);
+      } else if (me.onboarded === false) {
         const obModal = $('modal-onboarding');
         if (obModal) obModal.classList.add('open');
       }
@@ -3061,7 +3297,7 @@ async function initApp() {
 
   applyLang();
   if (S.authenticated) {
-    loadCountries(); loadStats(); loadJobs();
+    loadCountries(); loadCities(); loadStats(); loadJobs();
     if (S.role === 'admin') loadScanStatus();
     setInterval(()=>{
       loadStats();

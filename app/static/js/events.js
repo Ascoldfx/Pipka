@@ -15,7 +15,17 @@ document.addEventListener('click', event => {
   else if (action === 'toggle-country-drop') (window.toggleCountryDrop || (typeof toggleCountryDrop !== 'undefined' ? toggleCountryDrop : null))?.(event);
   else if (action === 'country-all') (window.msAll || (typeof msAll !== 'undefined' ? msAll : null))?.(event);
   else if (action === 'country-none') (window.msNone || (typeof msNone !== 'undefined' ? msNone : null))?.(event);
-  else if (action === 'upload-resume') document.getElementById('resume-file')?.click();
+  else if (action === 'toggle-city-drop') (window.toggleCityDrop || (typeof toggleCityDrop !== 'undefined' ? toggleCityDrop : null))?.(event);
+  else if (action === 'city-all') (window.msCityAll || (typeof msCityAll !== 'undefined' ? msCityAll : null))?.(event);
+  else if (action === 'city-none') (window.msCityNone || (typeof msCityNone !== 'undefined' ? msCityNone : null))?.(event);
+  else if (action === 'create-access-key') (window.createAccessKeyAccount || (typeof createAccessKeyAccount !== 'undefined' ? createAccessKeyAccount : null))?.(event);
+  else if (action === 'login-access-key') (window.loginWithAccessKey || (typeof loginWithAccessKey !== 'undefined' ? loginWithAccessKey : null))?.(event);
+  else if (action === 'open-key-login-modal') (window.openKeyLoginModal || (typeof openKeyLoginModal !== 'undefined' ? openKeyLoginModal : null))?.();
+  else if (action === 'close-key-login-modal') (window.closeKeyLoginModal || (typeof closeKeyLoginModal !== 'undefined' ? closeKeyLoginModal : null))?.();
+  else if (action === 'copy-fresh-key') (window.copyFreshAccessKey || (typeof copyFreshAccessKey !== 'undefined' ? copyFreshAccessKey : null))?.();
+  else if (action === 'download-fresh-key') (window.downloadFreshAccessKey || (typeof downloadFreshAccessKey !== 'undefined' ? downloadFreshAccessKey : null))?.();
+  else if (action === 'ack-fresh-key') (window.acknowledgeFreshAccessKey || (typeof acknowledgeFreshAccessKey !== 'undefined' ? acknowledgeFreshAccessKey : null))?.();
+  else if (action === 'show-fresh-key-modal') (window.showFreshAccessKeyModal || (typeof showFreshAccessKeyModal !== 'undefined' ? showFreshAccessKeyModal : null))?.();
   else if (action === 'toggle-work-mode-drop') (window.toggleWMDrop || (typeof toggleWMDrop !== 'undefined' ? toggleWMDrop : null))?.(event);
   else if (action === 'set-work-mode') {
     (window.setWorkMode || (typeof setWorkMode !== 'undefined' ? setWorkMode : null))?.(target.dataset.mode);
@@ -79,6 +89,7 @@ document.addEventListener('click', event => {
 
 document.addEventListener('change', event => {
   if (event.target.matches('[data-change-action="country-toggle"]')) onCountryToggle();
+  else if (event.target.matches('[data-change-action="city-toggle"]')) onCityToggle();
   else if (event.target.id === 'guest-lang-dropdown' || event.target.matches('[data-change-action="switch-guest-lang"]')) {
     if (typeof window.switchGuestLanguage === 'function') {
       window.switchGuestLanguage(event.target.value, true);

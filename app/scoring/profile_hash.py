@@ -22,9 +22,9 @@ from typing import Any
 from app.config import settings
 from app.models.user import UserProfile
 
-# Increment whenever deterministic pre-filter semantics change. This makes
-# existing JobScore rows stale even when the user did not edit their profile.
-SCORING_RULES_VERSION = "2026-08-01.1"
+# Increment whenever deterministic pre-filter or prompt semantics change. This
+# makes existing JobScore rows stale even when the user did not edit their profile.
+SCORING_RULES_VERSION = "2026-12-29.1"
 
 # Backend identifiers — pulled from settings so an env-only model bump
 # automatically invalidates downstream caches without code changes.
@@ -75,13 +75,9 @@ def valid_score_model_versions() -> tuple[str, ...]:
 
 # The set of profile attributes that influence scoring. Order is fixed so
 # the resulting JSON serialisation is deterministic across runs.
-# languages / salary / experience_years removed (May 2026) — no longer
-# part of the scoring prompt, so they must not affect the cache key either.
-# (Changing this set re-hashes every profile once → a one-time gradual
-# re-score via the Phase 2b backfill path, which is correct: the prompt
-# genuinely changed.)
+# resume_text / languages / salary / experience_years are intentionally excluded:
+# scoring is driven strictly by target_titles and explicit feed filters.
 _PROFILE_FIELDS: tuple[str, ...] = (
-    "resume_text",
     "target_titles",
     "work_mode",
     "preferred_countries",

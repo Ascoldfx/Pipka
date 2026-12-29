@@ -15,7 +15,7 @@ from sqlalchemy.orm import selectinload
 from app.database import async_session, get_db
 from app.models.user import User
 
-VALID_ACTIONS = {"save", "applied", "reject"}
+VALID_ACTIONS = {"save", "applied", "reject", "clear"}
 VALID_WORK_MODES = {"remote", "hybrid", "onsite", "any"}
 
 # Admin-role cache: { user_id: (role, expires_at_monotonic) }.

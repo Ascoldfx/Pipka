@@ -370,12 +370,19 @@ async def build_ops_overview(
             if u.profile else 0
         )
         velocity_per_hour = round(scores_window / window_hours, 2) if window_hours else 0.0
+        auth_parts = []
+        if u.telegram_id:
+            auth_parts.append("telegram")
+        if u.google_sub:
+            auth_parts.append("google")
+        if getattr(u, "access_key_hash", None):
+            auth_parts.append("key")
         user_activity.append({
             "id": u.id,
-            "name": u.name or "—",
+            "name": u.name or (f"Key #{u.id}" if getattr(u, "access_key_hash", None) else "—"),
             "email": u.email or "—",
             "role": u.role,
-            "auth": ("telegram" if u.telegram_id else "") + ("+" if u.telegram_id and u.google_sub else "") + ("google" if u.google_sub else ""),
+            "auth": "+".join(auth_parts),
             "tier": u.subscription_tier,
             "credits": u.credits,
             "has_profile": scores_total > 0 or actions_total > 0,
